@@ -1,5 +1,6 @@
 </main>
 </div>
+<script src="/assets/js/app.js"></script>
 <script>
 document.querySelectorAll('[data-nav-toggle]').forEach(function (el) {
     el.addEventListener('click', function () {

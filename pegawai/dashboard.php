@@ -7,16 +7,6 @@ require_once __DIR__ . '/../config/database.php';
 
 date_default_timezone_set('Asia/Jakarta');
 
-/* =====================================================================
- * DATA YANG DIPAKAI HALAMAN
- *  $pegawai      ['nama'=>, 'jabatan'=>]
- *  $shiftHariIni ['nama_shift'=>, 'jam_mulai'=>, 'jam_selesai'=>, 'status'=>'terjadwal'|'libur'] atau null
- *  $absenHariIni ['check_in'=>, 'check_out'=>, 'status_kehadiran'=>'tepat_waktu'|'terlambat'] atau null
- *  $izinHariIni  'izin'|'sakit'|'cuti' atau null (pengajuan yang sudah disetujui)
- *  $rekap        ['hadir'=>, 'terlambat'=>, 'izin_sakit'=>, 'alpha'=>]  (bulan berjalan)
- *  $mingguan     7 hari (Senin-Minggu) beserta shift-nya
- * ===================================================================== */
-
 $HARI  = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 $BULAN = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 

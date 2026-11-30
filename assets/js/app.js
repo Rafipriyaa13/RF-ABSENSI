@@ -299,3 +299,76 @@
         btn.textContent = label;
     });
 })();
+
+    function bukaModalTolak(btn) {
+        document.getElementById('tolak-id').value = btn.dataset.id;
+        document.getElementById('tolak-nama').textContent = btn.dataset.nama;
+
+        const alasanInput = document.getElementById('tolak-alasan');
+        alasanInput.value = '';
+
+        document.getElementById('modal-tolak').showModal();
+        alasanInput.focus();
+    }
+
+   function bukaModalDokumen(btn) {
+        const namaFile = btn.dataset.file;
+        const fileUrl = '/uploads/izin/' + encodeURIComponent(namaFile);
+        const ekstensi = namaFile.split('.').pop().toLowerCase();
+
+        const modal = document.getElementById('modal-dokumen');
+        const imgEl = document.getElementById('doc-img');
+        const pdfEl = document.getElementById('doc-pdf');
+        const linkEl = document.getElementById('doc-download');
+
+        document.getElementById('doc-nama').textContent = btn.dataset.nama;
+        document.getElementById('doc-jenis').textContent = btn.dataset.jenis;
+        linkEl.href = fileUrl;
+
+        // Reset tampilan sebelumnya
+        imgEl.style.display = 'none';
+        imgEl.src = '';
+        pdfEl.style.display = 'none';
+        pdfEl.removeAttribute('data');
+
+        modal.showModal();
+
+        if (ekstensi === 'pdf') {
+            pdfEl.setAttribute('data', fileUrl);
+            pdfEl.style.display = 'block';
+        } else {
+            imgEl.src = fileUrl;
+            imgEl.style.display = 'block';
+        }
+    }
+
+    function tutupModalDokumen() {
+        const modal = document.getElementById('modal-dokumen');
+        document.getElementById('doc-img').src = '';
+        document.getElementById('doc-pdf').removeAttribute('data');
+        modal.close();
+    }
+
+    // Tutup modal dokumen jika klik area backdrop di luar kotak dialog
+    document.getElementById('modal-dokumen').addEventListener('click', function (e) {
+        if (e.target === this) {
+            tutupModalDokumen();
+        }
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const form = document.getElementById('izin-filter-form');
+        const searchInput = document.getElementById('izin-q');
+
+        if (searchInput && searchInput.value.trim() !== '') {
+            searchInput.focus();
+            const len = searchInput.value.length;
+            searchInput.setSelectionRange(len, len);
+        }
+
+        let timer;
+        searchInput.addEventListener('input', function () {
+            clearTimeout(timer);
+            timer = setTimeout(() => form.submit(), 600);
+        });
+    });

@@ -340,8 +340,10 @@ include __DIR__ . '/../../includes/Header.php';
             style="max-width:100%; max-height:65vh; object-fit:contain; border-radius:6px; display:none;">
         
         <!-- Preview untuk Dokumen PDF -->
-        <iframe id="doc-pdf" src="" 
-            style="width:100%; height:65vh; border:none; border-radius:6px; display:none;"></iframe>
+        <object id="doc-pdf" data="" type="application/pdf"
+    style="width:100%; height:65vh; border:none; border-radius:6px; display:none;">
+    <p>Browser tidak mendukung preview PDF. Silakan klik <strong>Buka di Tab Baru / Unduh</strong> di bawah.</p>
+</object>
     </div>
 
     <div class="form-actions" style="margin-top:16px; display:flex; justify-content:space-between; align-items:center;">
@@ -352,80 +354,6 @@ include __DIR__ . '/../../includes/Header.php';
     </div>
 </dialog>
 
-<script>
-    function bukaModalTolak(btn) {
-        document.getElementById('tolak-id').value = btn.dataset.id;
-        document.getElementById('tolak-nama').textContent = btn.dataset.nama;
 
-        const alasanInput = document.getElementById('tolak-alasan');
-        alasanInput.value = '';
-
-        document.getElementById('modal-tolak').showModal();
-        alasanInput.focus();
-    }
-
-    function bukaModalDokumen(btn) {
-        const namaFile = btn.dataset.file;
-        // Sesuaikan path folder uploads dengan struktur URL root project kamu
-        const fileUrl = '/uploads/izin/' + encodeURIComponent(namaFile);
-        const ekstensi = namaFile.split('.').pop().toLowerCase();
-
-        const modal = document.getElementById('modal-dokumen');
-        const imgEl = document.getElementById('doc-img');
-        const pdfEl = document.getElementById('doc-pdf');
-        const linkEl = document.getElementById('doc-download');
-
-        document.getElementById('doc-nama').textContent = btn.dataset.nama;
-        document.getElementById('doc-jenis').textContent = btn.dataset.jenis;
-        linkEl.href = fileUrl;
-
-        // Reset tampilan sebelumnya
-        imgEl.style.display = 'none';
-        imgEl.src = '';
-        pdfEl.style.display = 'none';
-        pdfEl.src = '';
-
-        if (ekstensi === 'pdf') {
-            pdfEl.src = fileUrl;
-            pdfEl.style.display = 'block';
-        } else {
-            imgEl.src = fileUrl;
-            imgEl.style.display = 'block';
-        }
-
-        modal.showModal();
-    }
-
-    function tutupModalDokumen() {
-        const modal = document.getElementById('modal-dokumen');
-        document.getElementById('doc-img').src = '';
-        document.getElementById('doc-pdf').src = '';
-        modal.close();
-    }
-
-    // Tutup modal dokumen jika klik area backdrop di luar kotak dialog
-    document.getElementById('modal-dokumen').addEventListener('click', function (e) {
-        if (e.target === this) {
-            tutupModalDokumen();
-        }
-    });
-
-    document.addEventListener('DOMContentLoaded', function () {
-        const form = document.getElementById('izin-filter-form');
-        const searchInput = document.getElementById('izin-q');
-
-        if (searchInput && searchInput.value.trim() !== '') {
-            searchInput.focus();
-            const len = searchInput.value.length;
-            searchInput.setSelectionRange(len, len);
-        }
-
-        let timer;
-        searchInput.addEventListener('input', function () {
-            clearTimeout(timer);
-            timer = setTimeout(() => form.submit(), 600);
-        });
-    });
-</script>
 
 <?php include __DIR__ . '/../../includes/Footer.php'; ?>

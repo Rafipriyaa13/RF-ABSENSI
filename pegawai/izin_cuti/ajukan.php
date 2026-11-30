@@ -2,7 +2,7 @@
 // Bagian backend AWAL =======================
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../config/database.php';
-// require_once __DIR__ . '/../includes/Auth.php';
+// require_once __DIR__ . '/../../includes/Auth.php';
 // cek_role('pegawai');   // aktifkan setelah login selesai
 
 date_default_timezone_set('Asia/Jakarta');
@@ -13,6 +13,23 @@ $idPegawai = (int)($_SESSION['user_id'] ?? 1);
 $st = $pdo->prepare("SELECT nama FROM users WHERE id = ?");
 $st->execute([$idPegawai]);
 $pegawai = $st->fetch() ?: ['nama' => 'Pegawai'];
+
+// Ambil riwayat pengajuan izin / cuti pegawai ini (diurutkan dari yang terbaru)
+$st = $pdo->prepare("
+    SELECT 
+        i.jenis, 
+        i.tanggal_mulai AS mulai, 
+        i.tanggal_selesai AS selesai, 
+        i.status_approval AS status, 
+        i.alasan, 
+        i.lampiran,
+        i.alasan_penolakan AS catatan
+    FROM izin_cuti i
+    WHERE i.user_id = ?
+    ORDER BY i.id DESC
+");
+$st->execute([$idPegawai]);
+$pengajuan = $st->fetchAll() ?: [];
 
 $flash = get_flash();
 $old   = $_SESSION['old_izin'] ?? null;
@@ -34,6 +51,16 @@ $activeMenu   = 'ajukan';
 $sidebarRole  = 'pegawai';
 $topDate      = 'Hari ini: ' . $hariIni->format('j') . ' ' . $BULAN[(int)$hariIni->format('n')] . ' ' . $hariIni->format('Y');
 $namaLogin    = $pegawai['nama'];
+
+// Ikon kecil (isi tag <svg>)
+$ikon = [
+    'cal'  => '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    'note' => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+    'clip' => '<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    'warn' => '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
+    'ok'   => '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',
+];
+$svg = fn($k) => '<svg class="pj-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $ikon[$k] . '</svg>';
 // Bagian backend AKHIR ======================
 
 // Bagian halaman frontend ==================================
@@ -45,7 +72,7 @@ include __DIR__ . '/../../includes/Header.php';
 <?php endif; ?>
 
 <section class="pf-grid">
-    <!-- Formulir pengajuan izin / cuti -->
+    <!-- Kolom 1: Formulir pengajuan izin / cuti -->
     <article class="card dcard">
         <h2>Formulir Pengajuan Izin / Cuti</h2>
         <form method="post" action="/pegawai/izin_cuti/simpan.php" class="pf-form" id="pf-form" enctype="multipart/form-data">
@@ -84,7 +111,6 @@ include __DIR__ . '/../../includes/Header.php';
                     <span><b>Pilih file</b> atau tarik ke sini</span>
                     <small>Surat dokter / surat izin · JPG, PNG, atau PDF · maks. 2 MB</small>
                 </div>
-                <!-- Hapus atribut hidden agar tidak diblokir beberapa browser saat submit, ganti dengan style display:none -->
                 <input type="file" id="lampiran" name="lampiran" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" style="display:none;">
 
                 <div class="up-file" id="up-file" hidden>
@@ -102,6 +128,57 @@ include __DIR__ . '/../../includes/Header.php';
             <button type="submit" class="btn pf-submit">Ajukan Permohonan</button>
         </form>
     </article>
+
+    <!-- Kolom 2: Card Status Pengajuan Izin / Cuti -->
+    <article class="card dcard">
+        <div class="pj-head">
+            <h2>Status Pengajuan Izin / Cuti</h2>
+        </div>
+
+        <div class="pj-list">
+            <?php if (!empty($pengajuan)): ?>
+                <?php foreach ($pengajuan as $p):
+                    $a = new DateTimeImmutable($p['mulai']);
+                    $b = new DateTimeImmutable($p['selesai']);
+                    $durasi = $a->diff($b)->days + 1;
+                    $fmt = fn($d) => $d->format('j') . ' ' . $BULAN[(int)$d->format('n')];
+                    $periode = $durasi > 1
+                        ? $fmt($a) . ' - ' . $fmt($b) . ' ' . $b->format('Y')
+                        : $fmt($a) . ' ' . $a->format('Y');
+                ?>
+                    <section class="pj-item">
+                        <div class="pj-top">
+                            <b><?= ucfirst(e($p['jenis'])) ?></b>
+                            <span class="pj-badge pj-<?= e($p['status']) ?>"><?= e(strtoupper($p['status'])) ?></span>
+                        </div>
+
+                        <p class="pj-row"><?= $svg('cal') ?><span><?= e($periode) ?> (<?= $durasi ?> hari)</span></p>
+                        <p class="pj-row"><?= $svg('note') ?><span>Alasan: <?= e($p['alasan']) ?></span></p>
+
+                        <?php if (!empty($p['lampiran'])): ?>
+                            <p class="pj-row"><?= $svg('clip') ?>
+                                <a href="/uploads/izin/<?= rawurlencode($p['lampiran']) ?>" target="_blank" rel="noopener">
+                                    Lihat Lampiran
+                                </a>
+                            </p>
+                        <?php endif; ?>
+
+                        <?php if (!empty($p['catatan'])): ?>
+                            <div class="pj-note pj-note-<?= e($p['status']) ?>">
+                                <?= $svg($p['status'] === 'ditolak' ? 'warn' : 'ok') ?>
+                                <div>
+                                    <b><?= $p['status'] === 'ditolak' ? 'Alasan Penolakan:' : 'Catatan Manager:' ?></b>
+                                    <p><?= e($p['catatan']) ?></p>
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                    </section>
+                <?php endforeach; ?>
+            <?php else: ?>
+                <p class="pj-empty">Belum ada pengajuan izin atau cuti.</p>
+            <?php endif; ?>
+        </div>
+    </article>
 </section>
 
 <script>
@@ -118,20 +195,20 @@ include __DIR__ . '/../../includes/Header.php';
 <script>
 // Unggah surat / dokumen pendukung
 (function () {
-    var form    = document.getElementById('pf-form');
-    var jenis   = document.getElementById('jenis');
-    var file    = document.getElementById('lampiran');
-    var drop    = document.getElementById('up-drop');
-    var box     = document.getElementById('up-file');
-    var thumb   = document.getElementById('up-thumb');
-    var pdf     = document.getElementById('up-pdf');
-    var nama    = document.getElementById('up-nama');
-    var ukuran  = document.getElementById('up-ukuran');
-    var wajib   = document.getElementById('up-wajib');
-    var opsi    = document.getElementById('up-opsional');
-    var galat   = document.getElementById('up-error');
-    var MAKS    = 2 * 1024 * 1024;
-    var TIPE    = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+    var form     = document.getElementById('pf-form');
+    var jenis    = document.getElementById('jenis');
+    var file     = document.getElementById('lampiran');
+    var drop     = document.getElementById('up-drop');
+    var box      = document.getElementById('up-file');
+    var thumb    = document.getElementById('up-thumb');
+    var pdf      = document.getElementById('up-pdf');
+    var nama     = document.getElementById('up-nama');
+    var ukuran   = document.getElementById('up-ukuran');
+    var wajib    = document.getElementById('up-wajib');
+    var opsi     = document.getElementById('up-opsional');
+    var galat    = document.getElementById('up-error');
+    var MAKS     = 2 * 1024 * 1024;
+    var TIPE     = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
     var EKSTENSI = ['jpg', 'jpeg', 'png', 'pdf'];
 
     function ukur(b) {
@@ -151,7 +228,6 @@ include __DIR__ . '/../../includes/Header.php';
     function pilih(f) {
         if (!f) { kosongkan(); return; }
 
-        // Cek MIME type sekaligus ekstensi file sebagai cadangan
         var ext = f.name.split('.').pop().toLowerCase();
         var tipeValid = TIPE.indexOf(f.type) !== -1 || EKSTENSI.indexOf(ext) !== -1;
 
@@ -204,7 +280,6 @@ include __DIR__ . '/../../includes/Header.php';
     });
     drop.addEventListener('drop', function (e) {
         if (!e.dataTransfer.files.length) return;
-        // Gunakan DataTransfer agar kompatibel di semua browser saat form di-submit
         var dt = new DataTransfer();
         dt.items.add(e.dataTransfer.files[0]);
         file.files = dt.files;
