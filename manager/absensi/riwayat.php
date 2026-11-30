@@ -7,7 +7,7 @@ require_once __DIR__ . '/../../config/database.php';
 $pageTitle = 'Riwayat Absensi';
 $pageSubtitle = 'Daftar pegawai yang sudah melakukan absensi';
 $activeMenu = 'absensi';
-$topAction = null;
+$topAction = ['Halaman Absen','     index.php'];
 
 $daftarJabatan = $pdo->query("
     SELECT DISTINCT jabatan 
@@ -19,7 +19,7 @@ $daftarJabatan = $pdo->query("
 // Menangkap input dari URL
 $q = $_GET['q'] ?? '';
 $jabatan = $_GET['jabatan'] ?? '';
-$tanggalRaw = $_GET['tanggal'] ?? ''; // Default KOSONG (Semua Tanggal)
+$tanggalRaw = $_GET['tanggal'] ?? ''; 
 
 // Validasi format tanggal
 $tanggal = '';
