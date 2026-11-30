@@ -123,7 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input type="email" id="email" name="email" placeholder="nama@richeese.co.id" value="<?= e($email) ?>" required autofocus>
             </div>
 
-            <button type="submit" class="login-btn" id="submitBtn">Kirim Tautan Reset</button>
+            <button type="submit" class="login-btn" id="submitBtn">Kirim Link Reset Password</button>
         </form>
 
         <p class="login-foot"><a href="/auth/login.php" style="font-weight:600;">← Kembali ke halaman Masuk</a></p>
