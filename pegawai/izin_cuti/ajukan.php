@@ -82,18 +82,19 @@ include __DIR__ . '/../../includes/Header.php';
                 <div class="up-drop" id="up-drop" role="button" tabindex="0" aria-label="Pilih file surat atau dokumen">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg>
                     <span><b>Pilih file</b> atau tarik ke sini</span>
-                    <small>Surat dokter / surat izin &middot; JPG, PNG, atau PDF &middot; maks. 2 MB</small>
+                    <small>Surat dokter / surat izin · JPG, PNG, atau PDF · maks. 2 MB</small>
                 </div>
-                <input type="file" id="lampiran" name="lampiran" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" hidden>
+                <!-- Hapus atribut hidden agar tidak diblokir beberapa browser saat submit, ganti dengan style display:none -->
+                <input type="file" id="lampiran" name="lampiran" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" style="display:none;">
 
                 <div class="up-file" id="up-file" hidden>
-                    <img id="up-thumb" alt="" hidden>
+                    <img id="up-thumb" alt="Preview foto" style="max-width: 60px; max-height: 60px; object-fit: cover; border-radius: 4px;" hidden>
                     <span class="up-pdf" id="up-pdf" hidden>PDF</span>
                     <div class="up-info">
                         <b id="up-nama"></b>
                         <small id="up-ukuran"></small>
                     </div>
-                    <button type="button" class="up-remove" id="up-remove" aria-label="Hapus file">&times;</button>
+                    <button type="button" class="up-remove" id="up-remove" aria-label="Hapus file">×</button>
                 </div>
                 <p class="up-error" id="up-error" role="alert" hidden></p>
             </div>
@@ -130,7 +131,8 @@ include __DIR__ . '/../../includes/Header.php';
     var opsi    = document.getElementById('up-opsional');
     var galat   = document.getElementById('up-error');
     var MAKS    = 2 * 1024 * 1024;
-    var TIPE    = ['image/jpeg', 'image/png', 'application/pdf'];
+    var TIPE    = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+    var EKSTENSI = ['jpg', 'jpeg', 'png', 'pdf'];
 
     function ukur(b) {
         return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
@@ -148,14 +150,28 @@ include __DIR__ . '/../../includes/Header.php';
     }
     function pilih(f) {
         if (!f) { kosongkan(); return; }
-        if (TIPE.indexOf(f.type) === -1) { kosongkan(); tampilGalat('Format file harus JPG, PNG, atau PDF.'); return; }
-        if (f.size > MAKS)               { kosongkan(); tampilGalat('Ukuran file maksimal 2 MB.'); return; }
+
+        // Cek MIME type sekaligus ekstensi file sebagai cadangan
+        var ext = f.name.split('.').pop().toLowerCase();
+        var tipeValid = TIPE.indexOf(f.type) !== -1 || EKSTENSI.indexOf(ext) !== -1;
+
+        if (!tipeValid) { 
+            kosongkan(); 
+            tampilGalat('Format file harus JPG, PNG, atau PDF.'); 
+            return; 
+        }
+        if (f.size > MAKS) { 
+            kosongkan(); 
+            tampilGalat('Ukuran file maksimal 2 MB.'); 
+            return; 
+        }
 
         tampilGalat('');
         nama.textContent = f.name;
         ukuran.textContent = ukur(f.size);
         box.hidden = false;
-        if (f.type === 'application/pdf') {
+
+        if (f.type === 'application/pdf' || ext === 'pdf') {
             thumb.hidden = true;
             pdf.hidden = false;
         } else {
@@ -188,7 +204,10 @@ include __DIR__ . '/../../includes/Header.php';
     });
     drop.addEventListener('drop', function (e) {
         if (!e.dataTransfer.files.length) return;
-        file.files = e.dataTransfer.files;
+        // Gunakan DataTransfer agar kompatibel di semua browser saat form di-submit
+        var dt = new DataTransfer();
+        dt.items.add(e.dataTransfer.files[0]);
+        file.files = dt.files;
         pilih(file.files[0]);
     });
 

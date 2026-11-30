@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($status === 'ditolak' && $alasan === '') {
         set_flash('error', 'Alasan penolakan wajib diisi.');
     } else {
-        $approver_id = $_SESSION['user_id'] ?? 5; // Sesuaikan dengan session manager aktif
+        $approver_id = $_SESSION['user_id'] ?? 5;
         try {
             $stmt = $pdo->prepare("
                 UPDATE izin_cuti 
@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([
                 ':status' => $status,
                 ':approver' => $approver_id,
-                ':alasan' => $alasan,
+                ':alasan' => $status === 'ditolak' ? $alasan : null,
                 ':id' => $izin_id
             ]);
 
@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// 3. SUSUN QUERY SQL (Filter Tab, Pencarian, & Pagination)
+// 3. SUSUN QUERY SQL (Tambahkan i.lampiran & i.alasan_penolakan)
 $sql = "
     SELECT 
         COUNT(*) OVER() AS total_rows,
@@ -83,6 +83,8 @@ $sql = "
         u.jabatan,
         i.jenis,
         i.alasan,
+        i.lampiran,
+        i.alasan_penolakan,
         TO_CHAR(i.tanggal_mulai, 'YYYY-MM-DD') AS mulai,
         TO_CHAR(i.tanggal_selesai, 'YYYY-MM-DD') AS selesai,
         i.status_approval AS status
@@ -159,7 +161,7 @@ include __DIR__ . '/../../includes/Header.php';
         <?php endforeach; ?>
     </div>
 
-    <!-- FORM PENCARIAN (Auto-submit sama seperti riwayat.php) -->
+    <!-- FORM PENCARIAN -->
     <form method="GET" action="" class="izin-search" id="izin-filter-form" style="display:flex; gap:10px;">
         <input type="hidden" name="tab" value="<?= e($tab) ?>">
         <input type="search" name="q" id="izin-q" placeholder="Cari nama atau ID pegawai..." value="<?= e($q) ?>"
@@ -199,7 +201,7 @@ include __DIR__ . '/../../includes/Header.php';
                         <tr>
                             <td data-label="Pegawai">
                                 <span class="strong"><?= e($row['nama']) ?></span><br>
-                                <small class="muted"><?= e($row['kode']) ?> &middot; <?= e($row['jabatan']) ?></small>
+                                <small class="muted"><?= e($row['kode']) ?> · <?= e($row['jabatan']) ?></small>
                             </td>
                             <td data-label="Jenis"><?= ucfirst(e($row['jenis'])) ?></td>
                             <td data-label="Periode">
@@ -212,22 +214,33 @@ include __DIR__ . '/../../includes/Header.php';
                             <td data-label="Alasan"><?= e($row['alasan']) ?></td>
                             <td data-label="Durasi"><?= $durasi ?> hari</td>
 
-                            <!-- Kolom Dokumen (Placeholder) -->
+                            <!-- KOLOM DOKUMEN (AKTIF) -->
                             <td data-label="Dokumen">
-                                <button type="button" class="btn-doc"
-                                    onclick="alert('Fitur lihat dokumen akan dibuat di versi selanjutnya.');">Lihat
-                                    Surat</button>
+                                <?php if (!empty($row['lampiran'])): ?>
+                                    <button type="button" class="btn-doc"
+                                        data-file="<?= e($row['lampiran']) ?>"
+                                        data-nama="<?= e($row['nama']) ?>"
+                                        data-jenis="<?= ucfirst(e($row['jenis'])) ?>"
+                                        onclick="bukaModalDokumen(this)">
+                                        Lihat Surat
+                                    </button>
+                                <?php else: ?>
+                                    <span class="muted">-</span>
+                                <?php endif; ?>
                             </td>
 
                             <td data-label="Status">
                                 <span class="st st-<?= e($row['status']) ?>"><?= ucfirst(e($row['status'])) ?></span>
-                                <!-- TODO: Tampilkan catatan alasan_penolakan di sini setelah kolom DB dibuat -->
+                                <?php if ($row['status'] === 'ditolak' && !empty($row['alasan_penolakan'])): ?>
+                                    <br><small class="muted" style="display:block; margin-top:4px; line-height:1.3;">
+                                        Ket: <?= e($row['alasan_penolakan']) ?>
+                                    </small>
+                                <?php endif; ?>
                             </td>
 
                             <td data-label="Aksi">
                                 <?php if ($row['status'] === 'menunggu'): ?>
                                     <div class="aksi" style="display:flex; align-items:center; gap:8px;">
-                                        <!-- Form POST Setujui -->
                                         <form method="POST" action="" style="margin:0;" data-nama="<?= e($row['nama']) ?>"
                                             onsubmit="return confirm('Setujui pengajuan izin/cuti ' + this.dataset.nama + '?')">
                                             <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
@@ -239,7 +252,6 @@ include __DIR__ . '/../../includes/Header.php';
                                                 style="border:none; cursor:pointer; padding:6px 12px; border-radius:6px; font-weight:600; font-size:13px;">Setujui</button>
                                         </form>
 
-                                        <!-- Tombol Buka Modal Tolak -->
                                         <button type="button" class="btn-aksi tolak"
                                             style="background:#dc2626; color:#fff; border:none; cursor:pointer; padding:6px 12px; border-radius:6px; font-weight:600; font-size:13px;"
                                             data-id="<?= (int) $row['id'] ?>" data-nama="<?= e($row['nama']) ?>"
@@ -255,7 +267,7 @@ include __DIR__ . '/../../includes/Header.php';
                     <?php endforeach; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="7" class="empty" style="text-align:center;">Tidak ada pengajuan yang sesuai dengan
+                        <td colspan="8" class="empty" style="text-align:center;">Tidak ada pengajuan yang sesuai dengan
                             filter.</td>
                     </tr>
                 <?php endif; ?>
@@ -268,7 +280,7 @@ include __DIR__ . '/../../includes/Header.php';
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
             <?php if ($page > 1): ?>
                 <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page - 1])) ?>" class="btn-reset"
-                    style="text-decoration:none;">&laquo; Sebelumnya</a>
+                    style="text-decoration:none;">« Sebelumnya</a>
             <?php else: ?>
                 <span></span>
             <?php endif; ?>
@@ -277,7 +289,7 @@ include __DIR__ . '/../../includes/Header.php';
 
             <?php if ($page < $totalPages): ?>
                 <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page + 1])) ?>" class="btn-reset"
-                    style="text-decoration:none;">Berikutnya &raquo;</a>
+                    style="text-decoration:none;">Berikutnya »</a>
             <?php else: ?>
                 <span></span>
             <?php endif; ?>
@@ -295,14 +307,12 @@ include __DIR__ . '/../../includes/Header.php';
                 Masukkan alasan penolakan untuk <strong id="tolak-nama"></strong>:
             </p>
 
-            <!-- Input Hidden -->
             <input type="hidden" name="id" id="tolak-id">
             <input type="hidden" name="status" value="ditolak">
             <input type="hidden" name="tab" value="<?= e($tab) ?>">
             <input type="hidden" name="q" value="<?= e($q) ?>">
             <input type="hidden" name="page" value="<?= $page ?>">
 
-            <!-- Textarea dengan styling yang rapi -->
             <textarea name="alasan_penolakan" id="tolak-alasan" rows="3" required
                 placeholder="Contoh: Jadwal outlet sedang padat, silakan ajukan di minggu berikutnya..."
                 style="width:100%; padding:12px; border:1px solid #d1d5db; border-radius:8px; font-family:inherit; font-size:14px; box-sizing:border-box; resize:vertical; outline:none; color:var(--ink);"></textarea>
@@ -316,6 +326,32 @@ include __DIR__ . '/../../includes/Header.php';
     </form>
 </dialog>
 
+<!-- MODAL PREVIEW DOKUMEN / FOTO LAMPIRAN -->
+<dialog id="modal-dokumen" class="dlg" style="max-width: 680px; width: 92%;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0;">Lampiran <span id="doc-jenis"></span> - <span id="doc-nama"></span></h2>
+        <button type="button" onclick="tutupModalDokumen()" 
+            style="background:none; border:none; font-size:24px; cursor:pointer; line-height:1; color:#6b7280;">×</button>
+    </div>
+
+    <div class="dlg-body" style="text-align:center; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:12px; min-height:200px; display:flex; align-items:center; justify-content:center;">
+        <!-- Preview untuk Foto (JPG/PNG) -->
+        <img id="doc-img" src="" alt="Lampiran Surat" 
+            style="max-width:100%; max-height:65vh; object-fit:contain; border-radius:6px; display:none;">
+        
+        <!-- Preview untuk Dokumen PDF -->
+        <iframe id="doc-pdf" src="" 
+            style="width:100%; height:65vh; border:none; border-radius:6px; display:none;"></iframe>
+    </div>
+
+    <div class="form-actions" style="margin-top:16px; display:flex; justify-content:space-between; align-items:center;">
+        <a id="doc-download" href="#" target="_blank" rel="noopener" class="btn-reset" style="text-decoration:none;">
+            Buka di Tab Baru / Unduh
+        </a>
+        <button type="button" class="btn-ghost" onclick="tutupModalDokumen()">Tutup</button>
+    </div>
+</dialog>
+
 <script>
     function bukaModalTolak(btn) {
         document.getElementById('tolak-id').value = btn.dataset.id;
@@ -327,6 +363,52 @@ include __DIR__ . '/../../includes/Header.php';
         document.getElementById('modal-tolak').showModal();
         alasanInput.focus();
     }
+
+    function bukaModalDokumen(btn) {
+        const namaFile = btn.dataset.file;
+        // Sesuaikan path folder uploads dengan struktur URL root project kamu
+        const fileUrl = '/uploads/izin/' + encodeURIComponent(namaFile);
+        const ekstensi = namaFile.split('.').pop().toLowerCase();
+
+        const modal = document.getElementById('modal-dokumen');
+        const imgEl = document.getElementById('doc-img');
+        const pdfEl = document.getElementById('doc-pdf');
+        const linkEl = document.getElementById('doc-download');
+
+        document.getElementById('doc-nama').textContent = btn.dataset.nama;
+        document.getElementById('doc-jenis').textContent = btn.dataset.jenis;
+        linkEl.href = fileUrl;
+
+        // Reset tampilan sebelumnya
+        imgEl.style.display = 'none';
+        imgEl.src = '';
+        pdfEl.style.display = 'none';
+        pdfEl.src = '';
+
+        if (ekstensi === 'pdf') {
+            pdfEl.src = fileUrl;
+            pdfEl.style.display = 'block';
+        } else {
+            imgEl.src = fileUrl;
+            imgEl.style.display = 'block';
+        }
+
+        modal.showModal();
+    }
+
+    function tutupModalDokumen() {
+        const modal = document.getElementById('modal-dokumen');
+        document.getElementById('doc-img').src = '';
+        document.getElementById('doc-pdf').src = '';
+        modal.close();
+    }
+
+    // Tutup modal dokumen jika klik area backdrop di luar kotak dialog
+    document.getElementById('modal-dokumen').addEventListener('click', function (e) {
+        if (e.target === this) {
+            tutupModalDokumen();
+        }
+    });
 
     document.addEventListener('DOMContentLoaded', function () {
         const form = document.getElementById('izin-filter-form');
