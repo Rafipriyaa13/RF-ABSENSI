@@ -62,6 +62,39 @@ function ambil_jadwal(PDO $pdo, DateTimeImmutable $senin): array
     return $hasil;
 }
 
+// Izin/cuti yang sudah disetujui pada minggu aktif → [id_pegawai => ['YYYY-MM-DD' => 'sakit'|'izin'|'cuti']]
+function ambil_cuti(PDO $pdo, DateTimeImmutable $senin): array
+{
+    $minggu = $senin->modify('+6 days');
+
+    $st = $pdo->prepare("
+        SELECT user_id, jenis, tanggal_mulai, tanggal_selesai
+        FROM izin_cuti
+        WHERE status_approval = 'disetujui'
+          AND tanggal_mulai <= ?
+          AND tanggal_selesai >= ?
+    ");
+    $st->execute([$minggu->format('Y-m-d'), $senin->format('Y-m-d')]);
+
+    $hasil = [];
+    foreach ($st->fetchAll() as $r) {
+        $mulai   = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string)$r['tanggal_mulai'], 0, 10));
+        $selesai = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string)$r['tanggal_selesai'], 0, 10));
+        if (!$mulai || !$selesai) continue;
+
+        // Batasi iterasi hanya pada hari Senin–Minggu di minggu yang aktif
+        $awal  = $mulai < $senin ? $senin : $mulai;
+        $akhir = $selesai > $minggu ? $minggu : $selesai;
+        $jenis = trim((string)($r['jenis'] ?? 'cuti')) ?: 'cuti';
+
+        for ($d = $awal; $d <= $akhir; $d = $d->modify('+1 day')) {
+            $hasil[(int)$r['user_id']][$d->format('Y-m-d')] = $jenis;
+        }
+    }
+
+    return $hasil;
+}
+
 /* ===================== PROSES SIMPAN (POST) =====================
  * Form: aksi=simpan, minggu=Y-m-d, jadwal[ID_PEGAWAI][HARI_0_6] = id_shift | 'libur' | ''
  * ('' = belum dijadwalkan → baris jadwal dihapus)
@@ -80,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
     // 2) Data pembanding dari database (jangan percaya kiriman form)
     $idPegawai = array_map('intval', $pdo->query("SELECT id FROM users WHERE status = 'aktif'")->fetchAll(PDO::FETCH_COLUMN));
     $idShift   = array_map('intval', $pdo->query("SELECT id FROM shift")->fetchAll(PDO::FETCH_COLUMN));
-    $cutiPost  = [];   // TODO: isi dari izin_cuti setelah modul cuti jadi
+    $cutiPost  = ambil_cuti($pdo, $mingguPost);
 
     // 3) Periksa tiap sel
     $simpan = [];   // [user_id, shift_id|null, tanggal, status]
@@ -121,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
 
     // 4) Simpan dalam satu transaksi
     if (!$errors) {
-        $idManager = (int)($_SESSION['user_id'] ?? 0 ) ;
+        $idManager = (int)($_SESSION['user_id'] ?? 0);
         try {
             $pdo->beginTransaction();
 
@@ -148,7 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
         } catch (PDOException $ex) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('simpan jadwal gagal [' . $ex->getCode() . ']: ' . $ex->getMessage());
-            $errors[] = $ex;
+            $errors[] = 'Gagal menyimpan jadwal ke database. Silakan coba lagi.';
         }
     }
 }
@@ -180,7 +213,7 @@ $KETERANGAN_SHIFT = [
 
 $jadwal = ambil_jadwal($pdo, $senin);
 $prev   = ambil_jadwal($pdo, $senin->modify('-7 days'));
-$cuti   = [];  
+$cuti   = ambil_cuti($pdo, $senin);
 
 $flash = get_flash();
 
@@ -295,11 +328,12 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                             </td>
                             <?php for ($i = 0; $i < 7; $i++):
                                 $tgl = $senin->modify("+$i days")->format('Y-m-d');
-                                if (isset($cuti[$p['id']][$tgl])): ?>
+                                if (isset($cuti[$p['id']][$tgl])):
+                                    $labelCuti = ucfirst($cuti[$p['id']][$tgl]); ?>
                                     <td>
-                                        <span class="lock" title="Cuti disetujui, tidak bisa diubah">
+                                        <span class="lock" title="<?= e($labelCuti) ?> disetujui, tidak bisa diubah">
                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-                                            Cuti
+                                            <?= e($labelCuti) ?>
                                         </span>
                                     </td>
                                 <?php else:

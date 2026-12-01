@@ -189,7 +189,7 @@ FROM izin_cuti i
 WHERE i.user_id = ?
 ");
 $st->execute([$idPegawai]);
-$pengajuan = $st->fetchAll() ?: null;
+$pengajuan = $st->fetchAll();
 
 // Bagian backend AKHIR ======================
 //============================================
