@@ -7,12 +7,12 @@ cek_role('pegawai');
 
 date_default_timezone_set('Asia/Jakarta');
 
-$redirectUrl = '/pegawai/tukar_shift/index.php';
+$redirectUrl = '/pegawai/tukar_shift/ajukan.php';
 
 // 1. Cek session pegawai login
 $idPegawai = (int) ($_SESSION['user_id'] ?? 0);
 if ($idPegawai <= 0) {
-    header('Location: /login.php');
+    header('Location: /auth/login.php');
     exit;
 }
 

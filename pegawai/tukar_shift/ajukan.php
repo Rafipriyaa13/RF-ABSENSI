@@ -10,7 +10,7 @@ date_default_timezone_set('Asia/Jakarta');
 
 $idPegawai = (int) ($_SESSION['user_id'] ?? 0);
 if ($idPegawai <= 0) {
-    header('Location: /login.php');
+    header('Location: /auth/login.php');
     exit;
 }
 

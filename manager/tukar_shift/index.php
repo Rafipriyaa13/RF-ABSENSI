@@ -11,7 +11,7 @@ $pdo->exec("SET TIME ZONE 'Asia/Jakarta'");
 
 $idManager = (int) ($_SESSION['user_id'] ?? 0);
 if ($idManager <= 0) {
-    header('Location: /login.php');
+    header('Location: /auth/login.php');
     exit;
 }
 

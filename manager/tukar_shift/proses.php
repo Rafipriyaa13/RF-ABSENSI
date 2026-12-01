@@ -13,7 +13,7 @@ $redirectUrl = '/manager/tukar_shift/index.php';
 // 1. Cek session manager login
 $idManager = (int) ($_SESSION['user_id'] ?? 0);
 if ($idManager <= 0) {
-    header('Location: /login.php');
+    header('Location: /auth/login.php');
     exit;
 }
 
