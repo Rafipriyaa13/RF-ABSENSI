@@ -350,17 +350,21 @@
     }
 
     // Tutup modal dokumen jika klik area backdrop di luar kotak dialog
-    document.getElementById('modal-dokumen').addEventListener('click', function (e) {
-        if (e.target === this) {
-            tutupModalDokumen();
-        }
-    });
+    const modalDokumen = document.getElementById('modal-dokumen');
+    if (modalDokumen) {
+        modalDokumen.addEventListener('click', function (e) {
+            if (e.target === this) {
+                tutupModalDokumen();
+            }
+        });
+    }
 
     document.addEventListener('DOMContentLoaded', function () {
         const form = document.getElementById('izin-filter-form');
         const searchInput = document.getElementById('izin-q');
+        if (!form || !searchInput) return;   // bukan halaman izin
 
-        if (searchInput && searchInput.value.trim() !== '') {
+        if (searchInput.value.trim() !== '') {
             searchInput.focus();
             const len = searchInput.value.length;
             searchInput.setSelectionRange(len, len);
@@ -581,6 +585,216 @@
             toast('Permintaan dikirim ke ' + depan(r.nama) + '. Menunggu persetujuan rekan.');
         }
     });
+
+    render();
+})();
+
+// ===== Halaman Tukar Shift - Manager (manager/tukar_shift/index.php) =====
+(function () {
+    var panel = document.getElementById('mt-panel');
+    if (!panel) return;                         // bukan halaman ini
+
+    var data = [];
+    try { data = JSON.parse(panel.dataset.permintaan || '[]'); } catch (e) { data = []; }
+
+    var tabs    = document.querySelectorAll('#mt-tabs button');
+    var rowsEl  = document.getElementById('mt-rows');
+    var statsEl = document.getElementById('mt-stats');
+    var qEl     = document.getElementById('mt-q');
+    var dialog  = document.getElementById('mt-dialog');
+    var dInfo   = document.getElementById('mt-d-info');
+    var dAlasan = document.getElementById('mt-d-alasan');
+    var dErr    = document.getElementById('mt-d-err');
+
+    var STATUS = {
+        menunggu_rekan:   ['Menunggu rekan',   'menunggu'],
+        menunggu_manager: ['Perlu persetujuan', 'info'],
+        disetujui:        ['Disetujui',        'disetujui'],
+        ditolak_rekan:    ['Ditolak rekan',    'ditolak'],
+        ditolak_manager:  ['Ditolak manager',  'ditolak']
+    };
+    var URUTAN = { menunggu_manager: 0, menunggu_rekan: 1, disetujui: 2, ditolak_manager: 3, ditolak_rekan: 3 };
+
+    var filter = 'menunggu_manager';
+    var kataKunci = '';
+    var targetTolak = null;
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function depan(nama) { return String(nama).split(' ')[0]; }
+
+    function cocokTab(r, f) {
+        if (f === 'semua') return true;
+        if (f === 'ditolak') return r.status === 'ditolak_rekan' || r.status === 'ditolak_manager';
+        return r.status === f;
+    }
+    function hitung(f) {
+        return data.filter(function (r) { return cocokTab(r, f); }).length;
+    }
+
+    function toast(msg) {
+        var t = document.getElementById('toast');
+        if (!t) return;
+        t.textContent = msg;
+        t.classList.add('show');
+        clearTimeout(toast.timer);
+        toast.timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+    }
+
+    // ---------- Render ----------
+    function renderStats() {
+        var kartu = [
+            ['Perlu persetujuan', hitung('menunggu_manager')],
+            ['Menunggu rekan',    hitung('menunggu_rekan')],
+            ['Disetujui',         hitung('disetujui')],
+            ['Ditolak',           hitung('ditolak')]
+        ];
+        statsEl.innerHTML = kartu.map(function (k) {
+            return '<article class="card stat"><span class="stat-label">' + k[0] + '</span>' +
+                   '<p class="stat-value">' + k[1] + ' <small>Permintaan</small></p></article>';
+        }).join('');
+    }
+
+    function renderTabs() {
+        tabs.forEach(function (b) {
+            if (!b.dataset.label) b.dataset.label = b.textContent.trim();
+            var aktif = b.dataset.status === filter;
+            b.classList.toggle('active', aktif);
+            b.setAttribute('aria-pressed', aktif ? 'true' : 'false');
+            b.innerHTML = esc(b.dataset.label) + ' <span class="count">' + hitung(b.dataset.status) + '</span>';
+        });
+    }
+
+    function htmlShift(nama, s) {
+        return '<div class="mt-shift"><span class="mt-shift-who">' + esc(depan(nama)) + ' memberi</span>' +
+               '<span class="mt-shift-val">' + esc(s.label) + ' &middot; ' + esc(s.shift) +
+               ' <small>(' + esc(s.jam) + ')</small></span></div>';
+    }
+
+    function htmlAksi(r) {
+        if (r.status !== 'menunggu_manager') return '<span class="muted">&mdash;</span>';
+        return '<div class="aksi">' +
+               '<button type="button" class="btn-aksi setuju" data-act="setuju" data-id="' + esc(r.id) + '">Setujui</button>' +
+               '<button type="button" class="btn-aksi tolak" data-act="tolak" data-id="' + esc(r.id) + '">Tolak</button>' +
+               '</div>';
+    }
+
+    function renderRows() {
+        var q = kataKunci.trim().toLowerCase();
+        var list = data
+            .filter(function (r) {
+                if (!cocokTab(r, filter)) return false;
+                if (!q) return true;
+                return r.pemohon.nama.toLowerCase().indexOf(q) !== -1 ||
+                       r.rekan.nama.toLowerCase().indexOf(q) !== -1;
+            })
+            .sort(function (a, b) {
+                return (URUTAN[a.status] - URUTAN[b.status]) || (Number(b.id) - Number(a.id));
+            });
+
+        if (!list.length) {
+            rowsEl.innerHTML = '<tr class="mt-empty"><td colspan="6">' +
+                (q ? 'Tidak ada permintaan yang cocok dengan "' + esc(kataKunci.trim()) + '".'
+                   : 'Belum ada permintaan pada kategori ini.') + '</td></tr>';
+            return;
+        }
+
+        rowsEl.innerHTML = list.map(function (r) {
+            var st = STATUS[r.status] || [r.status, 'menunggu'];
+            var peringatan = (r.peringatan || []).map(function (p) {
+                return '<div class="mt-warn">&#9888; ' + esc(p) + '</div>';
+            }).join('');
+            var catatan = r.catatan ? '<div class="mt-note">Catatan: ' + esc(r.catatan) + '</div>' : '';
+
+            return '<tr data-id="' + esc(r.id) + '">' +
+                '<td data-label="Pemohon"><strong>' + esc(r.pemohon.nama) + '</strong><div class="muted">' + esc(r.pemohon.jabatan) + '</div></td>' +
+                '<td data-label="Rekan"><strong>' + esc(r.rekan.nama) + '</strong><div class="muted">' + esc(r.rekan.jabatan) + '</div></td>' +
+                '<td data-label="Pertukaran Shift">' + htmlShift(r.pemohon.nama, r.shift_pemohon) +
+                    htmlShift(r.rekan.nama, r.shift_rekan) + peringatan + '</td>' +
+                '<td data-label="Alasan">' + esc(r.alasan) + catatan + '<div class="muted">' + esc(r.diajukan) + '</div></td>' +
+                '<td data-label="Status"><span class="st st-' + st[1] + '">' + esc(st[0]) + '</span></td>' +
+                '<td data-label="Aksi">' + htmlAksi(r) + '</td>' +
+                '</tr>';
+        }).join('');
+    }
+
+    function render() {
+        renderStats();
+        renderTabs();
+        renderRows();
+    }
+
+    function cari(id) {
+        for (var i = 0; i < data.length; i++) if (String(data[i].id) === String(id)) return data[i];
+        return null;
+    }
+
+    // ---------- Tab & pencarian ----------
+    tabs.forEach(function (b) {
+        b.addEventListener('click', function () {
+            filter = b.dataset.status;
+            render();
+        });
+    });
+
+    qEl.addEventListener('input', function () {
+        kataKunci = qEl.value;
+        renderRows();
+    });
+
+    // ---------- Aksi Setujui / Tolak ----------
+    rowsEl.addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        var r = cari(btn.dataset.id);
+        if (!r || r.status !== 'menunggu_manager') return;
+
+        if (btn.dataset.act === 'setuju') {
+            if (!confirm('Setujui tukar shift ' + r.pemohon.nama + ' dan ' + r.rekan.nama + '?')) return;
+            r.status = 'disetujui';
+            r.catatan = 'Disetujui oleh manager.';
+            render();
+            toast('Tukar shift ' + depan(r.pemohon.nama) + ' & ' + depan(r.rekan.nama) + ' disetujui.');
+        } else {
+            targetTolak = r;
+            dInfo.textContent = r.pemohon.nama + ' \u21C4 ' + r.rekan.nama;
+            dAlasan.value = '';
+            dErr.hidden = true;
+            dialog.showModal();
+            dAlasan.focus();
+        }
+    });
+
+    // ---------- Dialog penolakan ----------
+    function tutupDialog() {
+        targetTolak = null;
+        if (dialog.open) dialog.close();
+    }
+    document.getElementById('mt-d-close').addEventListener('click', tutupDialog);
+    document.getElementById('mt-d-batal').addEventListener('click', tutupDialog);
+    dialog.addEventListener('click', function (e) { if (e.target === dialog) tutupDialog(); });
+    dialog.addEventListener('close', function () { targetTolak = null; });
+
+    document.getElementById('mt-d-kirim').addEventListener('click', function () {
+        var teks = dAlasan.value.trim();
+        if (teks.length < 5) {
+            dErr.textContent = 'Alasan penolakan wajib diisi (minimal 5 karakter).';
+            dErr.hidden = false;
+            dAlasan.focus();
+            return;
+        }
+        var r = targetTolak;
+        if (!r) return;
+        r.status = 'ditolak_manager';
+        r.catatan = teks;
+        tutupDialog();
+        render();
+        toast('Permintaan ' + depan(r.pemohon.nama) + ' ditolak.');
+    });
+    dAlasan.addEventListener('input', function () { dErr.hidden = true; });
 
     render();
 })();

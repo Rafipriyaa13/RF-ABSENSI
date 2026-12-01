@@ -2948,3 +2948,135 @@ body.nav-collapsed .main {
     .ts-actions { flex-direction: column-reverse }
     .ts-btn { width: 100% }
 }
+
+/* ---------- Tukar shift (manager/tukar_shift/index.php) ---------- */
+.mt .muted {
+    color: var(--muted);
+    font-size: 12px
+}
+
+/* Tab bisa digeser ke samping di layar kecil */
+.mt .izin-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch
+}
+
+.mt .izin-tabs button {
+    flex: 0 0 auto;
+    white-space: nowrap
+}
+
+.mt .izin-tabs button:focus-visible {
+    outline: 2px solid var(--red);
+    outline-offset: 2px
+}
+
+#mt-stats {
+    margin-bottom: 20px
+}
+
+.st-info {
+    background: #dbeafe;
+    color: #1d4ed8
+}
+
+.mt-shift {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 6px
+}
+
+.mt-shift-who {
+    font-size: 12px;
+    color: var(--muted)
+}
+
+.mt-shift-val small {
+    color: var(--muted)
+}
+
+.mt-warn {
+    margin-top: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #fef3c7;
+    color: #b45309;
+    font-size: 12px
+}
+
+.mt-note {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+    font-style: italic
+}
+
+.mt-table td {
+    vertical-align: top
+}
+
+.mt-empty td {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--muted)
+}
+
+.btn-aksi.mt-danger {
+    background: #dc2626;
+    color: #fff
+}
+
+.btn-aksi.mt-danger:hover {
+    background: #b91c1c
+}
+
+.mt-dialog {
+    width: min(480px, 94vw)
+}
+
+.mt-d-body {
+    padding: 16px 20px
+}
+
+.mt-d-body label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600
+}
+
+.mt-d-body textarea {
+    width: 100%;
+    padding: 10px 12px;
+    font: inherit;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    resize: vertical
+}
+
+.mt-d-body textarea:focus {
+    outline: 0;
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px rgba(232, 24, 44, .16)
+}
+
+.mt-d-body .up-error {
+    margin: 6px 0 0;
+    color: #dc2626;
+    font-size: 12px
+}
+
+@media (max-width:640px) {
+    .mt .aksi {
+        width: 100%
+    }
+
+    .mt .aksi .btn-aksi {
+        flex: 1
+    }
+
+    .mt-shift {
+        text-align: right
+    }
+}
