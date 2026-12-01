@@ -1,7 +1,7 @@
 <?php
 // pegawai/tukar_shift.php  (FRONTEND SAJA, data masih dummy)
 // CSS ada di assets/css/style.css (bagian "Tukar shift"), JS ada di bagian bawah file ini.
-require_once __DIR__ . '/../includes/Functions.php';
+require_once __DIR__ . '/../../includes/Functions.php';
 // require_once __DIR__ . '/../includes/Auth.php';
 // cek_role('pegawai');   // aktifkan setelah login selesai
 
@@ -11,37 +11,13 @@ $HARI  = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 $BULAN = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 $hariIni = new DateTimeImmutable('today');
 
-/*
- * ===== DATA DUMMY (backend cukup mengisi tiga array ini) =====
- *
- * Satu "shift" selalu berbentuk:
- *   ['id' => id jadwal, 'tanggal' => 'Y-m-d', 'label' => 'Rab, 2 Des', 'shift' => 'Shift Pagi', 'jam' => '07:30 - 12:30']
- *
- * $jadwalSaya : jadwal shift milik pegawai yang login (hanya yang akan datang)
- * $rekan      : rekan kerja beserta jadwal mendatang mereka
- *               ['id', 'nama', 'jabatan', 'jadwal' => [shift, ...]]
- * $permintaan : semua permintaan tukar shift yang melibatkan pegawai ini
- *   arah   : 'keluar' (diajukan pegawai ini) | 'masuk' (diajukan rekan ke pegawai ini)
- *   rekan  : nama rekan, rekan_jabatan
- *   shift_saya / shift_rekan : bentuk "shift" di atas
- *   status : menunggu_rekan | menunggu_manager | disetujui | ditolak_rekan | ditolak_manager
- *   catatan: alasan penolakan (atau null)
- *
- * Alur: pegawai mengajukan -> rekan menyetujui -> diteruskan ke manager -> jadwal diperbarui.
- */
-$SHIFT = ['pagi' => ['Shift Pagi', '07:30 - 12:30'], 'sore' => ['Shift Sore', '15:30 - 21:30']];
+// Backend --------------------------------------------------
 
-$buat = function (int $id, int $selisih, string $kode) use ($hariIni, $HARI, $BULAN, $SHIFT) {
-    $d = $hariIni->modify(sprintf('%+d days', $selisih));
-    return [
-        'id'      => $id,
-        'tanggal' => $d->format('Y-m-d'),
-        'label'   => $HARI[(int) $d->format('w')] . ', ' . $d->format('j') . ' ' . $BULAN[(int) $d->format('n')],
-        'shift'   => $SHIFT[$kode][0],
-        'jam'     => $SHIFT[$kode][1],
-    ];
-};
 
+
+$st = $pdo->prepare("SELECT nama FROM users WHERE id = ?");
+$st->execute([$idPegawai]);
+$SHIFT = $st->fetch();
 $jadwalSaya = [
     $buat(11, 1, 'pagi'), $buat(12, 2, 'sore'), $buat(13, 4, 'pagi'),
     $buat(14, 5, 'sore'), $buat(15, 6, 'pagi'),
