@@ -2804,3 +2804,147 @@ body.nav-collapsed .main {
     color: var(--ink);
     font-size: 13px
 }
+
+/* ---------- Tukar shift (pegawai/tukar_shift.php) ---------- */
+.ts-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; align-items: start }
+.ts-col { display: flex; flex-direction: column; gap: 20px; min-width: 0 }
+
+.ts-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    margin-left: 6px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--red);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700
+}
+
+.ts-count[hidden] { display: none }
+
+/* Alur */
+.ts-flow { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; padding: 0; list-style: none; counter-reset: alur }
+
+.ts-flow li {
+    counter-increment: alur;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--head);
+    font-size: 12px;
+    font-weight: 600;
+    color: #4b5563
+}
+
+.ts-flow li::before {
+    content: counter(alur);
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    font-size: 11px
+}
+
+/* Pesan galat */
+.ts-error { margin: 0 0 14px; padding: 12px 16px 12px 32px; border: 1px solid #fecaca; border-radius: 12px; background: #fef2f2; color: #991b1b; font-size: 13.5px; line-height: 1.5 }
+.ts-error[hidden] { display: none }
+
+/* Dua shift yang ditukar */
+.ts-preview { margin: 0 }
+.ts-preview[hidden] { display: none }
+.ts-swap { display: flex; align-items: stretch; gap: 8px; margin-top: 10px }
+.ts-preview .ts-swap { margin-top: 0 }
+
+.ts-box { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--head) }
+.ts-box small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted) }
+.ts-box b { display: block; margin-top: 2px; font-size: 14px }
+.ts-box span { display: block; margin-top: 1px; font-size: 12.5px; color: #4b5563 }
+.ts-arrow { flex: 0 0 22px; width: 22px; align-self: center; color: var(--muted) }
+
+/* Daftar permintaan */
+.ts-list { display: flex; flex-direction: column; gap: 12px; margin-top: 14px }
+.ts-item { padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff }
+.ts-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px }
+.ts-top b { display: block; font-size: 14.5px }
+.ts-top small { display: block; margin-top: 1px; font-size: 12px; color: var(--muted) }
+.ts-alasan { margin: 10px 0 0; font-size: 13.5px; line-height: 1.5; color: #374151 }
+.ts-empty { margin: 4px 0 0; font-size: 14px; color: var(--muted) }
+.ts-hint { margin: 8px 0 0; font-size: 12px; color: var(--muted) }
+
+.ts-badge { flex: none; padding: 4px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap }
+.ts-wait { background: #fef9c3; color: #854d0e }
+.ts-info { background: #dbeafe; color: #1d4ed8 }
+.ts-ok   { background: #dcfce7; color: #166534 }
+.ts-bad  { background: #fee2e2; color: #991b1b }
+
+/* Tombol aksi */
+.ts-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px }
+.ts-btn { height: 36px; padding: 0 18px; border-radius: 9px; border: 1px solid transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer }
+.ts-btn-yes { background: #16a34a; color: #fff }
+.ts-btn-yes:hover { background: #15803d }
+.ts-btn-no { background: #fff; color: #dc2626; border-color: #fca5a5 }
+.ts-btn-no:hover { background: #fef2f2 }
+
+/* Langkah persetujuan */
+.ts-steps { display: flex; margin: 14px 0 0; padding: 0; list-style: none }
+
+.ts-steps li {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted)
+}
+
+.ts-steps li i {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #e5e7eb;
+    color: #fff;
+    font-size: 11px;
+    font-style: normal
+}
+
+.ts-steps li:not(:last-child)::after { content: ""; position: absolute; top: 9px; left: calc(50% + 14px); right: calc(-50% + 14px); height: 2px; background: #e5e7eb }
+.ts-steps li.done, .ts-steps li.now { color: var(--ink) }
+.ts-steps li.done i { background: #16a34a }
+.ts-steps li.done i::before { content: "\2713" }
+.ts-steps li.done:not(:last-child)::after { background: #16a34a }
+.ts-steps li.now i { background: #f59e0b; box-shadow: inset 0 0 0 5px #fff, 0 0 0 2px #f59e0b }
+.ts-steps li.fail { color: #991b1b }
+.ts-steps li.fail i { background: #dc2626 }
+.ts-steps li.fail i::before { content: "\2715" }
+
+/* Catatan */
+.ts-note { margin-top: 12px; padding: 10px 14px; border: 1px solid; border-radius: 10px; font-size: 13px; line-height: 1.5 }
+.ts-note-ok  { background: #f0fdf4; border-color: #bbf7d0; color: #166534 }
+.ts-note-bad { background: #fef2f2; border-color: #fecaca; color: #991b1b }
+
+@media (max-width:900px) {
+    .ts-grid { grid-template-columns: 1fr }
+}
+
+@media (max-width:560px) {
+    .ts-swap { flex-direction: column }
+    .ts-arrow { transform: rotate(90deg); width: 20px; flex-basis: 20px }
+    .ts-actions { flex-direction: column-reverse }
+    .ts-btn { width: 100% }
+}

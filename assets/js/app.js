@@ -372,3 +372,215 @@
             timer = setTimeout(() => form.submit(), 600);
         });
     });
+
+// ===== Halaman Tukar Shift (pegawai/tukar_shift.php) =====
+(function () {
+    var root = document.getElementById('ts-root');
+    if (!root) return;                      // bukan halaman ini
+
+    var jadwal = JSON.parse(root.dataset.jadwal || '[]');
+    var rekan = JSON.parse(root.dataset.rekan || '[]');
+    var data = JSON.parse(root.dataset.permintaan || '[]');
+
+    var form = document.getElementById('ts-form');
+    var selSaya = document.getElementById('ts-saya');
+    var selRekan = document.getElementById('ts-rekan');
+    var selShiftRekan = document.getElementById('ts-shift-rekan');
+    var alasan = document.getElementById('ts-alasan');
+    var preview = document.getElementById('ts-preview');
+    var errBox = document.getElementById('ts-error');
+    var listMasuk = document.getElementById('ts-masuk');
+    var listRiwayat = document.getElementById('ts-riwayat');
+    var counter = document.getElementById('ts-count');
+    var toastEl = document.getElementById('toast');
+
+    var STATUS = {
+        menunggu_rekan:   ['Menunggu rekan',   'wait'],
+        menunggu_manager: ['Menunggu manager', 'info'],
+        disetujui:        ['Disetujui',        'ok'],
+        ditolak_rekan:    ['Ditolak rekan',    'bad'],
+        ditolak_manager:  ['Ditolak manager',  'bad']
+    };
+    var LANGKAH = {
+        menunggu_rekan:   ['done', 'now',  'todo'],
+        menunggu_manager: ['done', 'done', 'now'],
+        disetujui:        ['done', 'done', 'done'],
+        ditolak_rekan:    ['done', 'fail', 'todo'],
+        ditolak_manager:  ['done', 'done', 'fail']
+    };
+    var NAMA_LANGKAH = ['Diajukan', 'Setuju rekan', 'Setuju manager'];
+
+    function esc(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function depan(nama) { return String(nama).split(' ')[0]; }
+    function teksShift(s) { return s.label + ' \u00b7 ' + s.shift + ' (' + s.jam + ')'; }
+
+    function toast(pesan) {
+        toastEl.textContent = pesan;
+        toastEl.classList.add('show');
+        clearTimeout(toast.t);
+        toast.t = setTimeout(function () { toastEl.classList.remove('show'); }, 2800);
+    }
+
+    // ----- Potongan tampilan -----
+    var PANAH = '<svg class="ts-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/></svg>';
+
+    function kotak(judul, s) {
+        return '<div class="ts-box"><small>' + esc(judul) + '</small><b>' + esc(s.label) + '</b><span>' + esc(s.shift) + ' (' + esc(s.jam) + ')</span></div>';
+    }
+    function tukar(saya, dia, namaRekan) {
+        return '<div class="ts-swap">' + kotak('Shift kamu', saya) + PANAH + kotak('Shift ' + depan(namaRekan), dia) + '</div>';
+    }
+    function langkah(status) {
+        var st = LANGKAH[status];
+        return '<ol class="ts-steps">' + NAMA_LANGKAH.map(function (n, i) {
+            return '<li class="' + st[i] + '"><i></i><span>' + esc(n) + '</span></li>';
+        }).join('') + '</ol>';
+    }
+    function lencana(status) {
+        return '<span class="ts-badge ts-' + STATUS[status][1] + '">' + STATUS[status][0] + '</span>';
+    }
+
+    // ----- Daftar -----
+    function render() {
+        var masuk = data.filter(function (p) { return p.arah === 'masuk' && p.status === 'menunggu_rekan'; });
+        var riwayat = data.filter(function (p) { return !(p.arah === 'masuk' && p.status === 'menunggu_rekan'); });
+
+        counter.textContent = masuk.length;
+        counter.hidden = masuk.length === 0;
+
+        listMasuk.innerHTML = masuk.map(function (p) {
+            return '<section class="ts-item">' +
+                '<div class="ts-top"><div><b>' + esc(p.rekan) + '</b><small>' + esc(p.rekan_jabatan) + ' &middot; mengajak tukar shift</small></div></div>' +
+                tukar(p.shift_saya, p.shift_rekan, p.rekan) +
+                '<p class="ts-alasan">Alasan: ' + esc(p.alasan) + '</p>' +
+                '<div class="ts-actions">' +
+                    '<button type="button" class="ts-btn ts-btn-no" data-aksi="tolak" data-id="' + p.id + '">Tolak</button>' +
+                    '<button type="button" class="ts-btn ts-btn-yes" data-aksi="setuju" data-id="' + p.id + '">Setujui</button>' +
+                '</div>' +
+                '<p class="ts-hint">Jika kamu setuju, permintaan diteruskan ke manager.</p>' +
+            '</section>';
+        }).join('') || '<p class="ts-empty">Tidak ada permintaan yang menunggu persetujuanmu.</p>';
+
+        listRiwayat.innerHTML = riwayat.map(function (p) {
+            var arah = p.arah === 'keluar' ? 'Ke ' : 'Dari ';
+            return '<section class="ts-item">' +
+                '<div class="ts-top"><div><b>' + arah + esc(p.rekan) + '</b><small>' + esc(p.rekan_jabatan) + '</small></div>' + lencana(p.status) + '</div>' +
+                tukar(p.shift_saya, p.shift_rekan, p.rekan) +
+                '<p class="ts-alasan">Alasan: ' + esc(p.alasan) + '</p>' +
+                langkah(p.status) +
+                (p.catatan ? '<div class="ts-note ts-note-' + (p.status === 'disetujui' ? 'ok' : 'bad') + '">' + esc(p.catatan) + '</div>' : '') +
+            '</section>';
+        }).join('') || '<p class="ts-empty">Belum ada riwayat permintaan.</p>';
+    }
+
+    // ----- Setuju / tolak permintaan masuk -----
+    listMasuk.addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-aksi]');
+        if (!b) return;
+        var p = data.filter(function (x) { return x.id === +b.dataset.id; })[0];
+        if (!p) return;
+
+        if (b.dataset.aksi === 'setuju') {
+            if (!confirm('Setujui tukar shift dengan ' + p.rekan + '? Permintaan akan diteruskan ke manager.')) return;
+            p.status = 'menunggu_manager';
+            toast('Kamu menyetujui. Permintaan diteruskan ke manager.');
+        } else {
+            if (!confirm('Tolak permintaan tukar shift dari ' + p.rekan + '?')) return;
+            p.status = 'ditolak_rekan';
+            p.catatan = 'Kamu menolak permintaan ini.';
+            toast('Permintaan ditolak.');
+        }
+        render();
+    });
+
+    // ----- Formulir -----
+    jadwal.forEach(function (s) {
+        selSaya.add(new Option(teksShift(s), s.id));
+    });
+    rekan.forEach(function (r) {
+        selRekan.add(new Option(r.nama + ' (' + r.jabatan + ')', r.id));
+    });
+
+    function rekanTerpilih() {
+        return rekan.filter(function (r) { return String(r.id) === selRekan.value; })[0];
+    }
+    function cariShift(daftar, id) {
+        return daftar.filter(function (s) { return String(s.id) === String(id); })[0];
+    }
+
+    selRekan.addEventListener('change', function () {
+        var r = rekanTerpilih();
+        selShiftRekan.length = 0;
+        if (!r) {
+            selShiftRekan.add(new Option('Pilih rekan terlebih dahulu', ''));
+            selShiftRekan.disabled = true;
+        } else {
+            selShiftRekan.add(new Option('Pilih shift ' + depan(r.nama) + '...', ''));
+            r.jadwal.forEach(function (s) { selShiftRekan.add(new Option(teksShift(s), s.id)); });
+            selShiftRekan.disabled = false;
+        }
+        perbaruiPratinjau();
+    });
+
+    function perbaruiPratinjau() {
+        var r = rekanTerpilih();
+        var saya = cariShift(jadwal, selSaya.value);
+        var dia = r ? cariShift(r.jadwal, selShiftRekan.value) : null;
+        if (saya && dia) {
+            preview.innerHTML = tukar(saya, dia, r.nama);
+            preview.hidden = false;
+        } else {
+            preview.hidden = true;
+        }
+    }
+    selSaya.addEventListener('change', perbaruiPratinjau);
+    selShiftRekan.addEventListener('change', perbaruiPratinjau);
+
+    function tampilGalat(daftar) {
+        errBox.innerHTML = daftar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('');
+        errBox.hidden = daftar.length === 0;
+        if (daftar.length) errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    form.addEventListener('submit', function (e) {
+        var r = rekanTerpilih();
+        var saya = cariShift(jadwal, selSaya.value);
+        var dia = r ? cariShift(r.jadwal, selShiftRekan.value) : null;
+        var salah = [];
+
+        if (!saya) salah.push('Pilih shift kamu yang ingin ditukar.');
+        if (!r) salah.push('Pilih rekan yang akan diajak bertukar.');
+        else if (!dia) salah.push('Pilih shift rekan yang diminta.');
+        if (saya && dia && saya.tanggal === dia.tanggal && saya.shift === dia.shift) {
+            salah.push('Kedua shift sama persis, tidak perlu ditukar.');
+        }
+        if (alasan.value.trim().length < 5) salah.push('Alasan wajib diisi (minimal 5 karakter).');
+
+        if (salah.length) {
+            e.preventDefault();
+            tampilGalat(salah);
+            return;
+        }
+        tampilGalat([]);
+
+        // Mode contoh tampilan: belum ada backend, jadi permintaan hanya ditambahkan di layar
+        if (form.hasAttribute('data-demo')) {
+            e.preventDefault();
+            data.unshift({
+                id: Date.now(), arah: 'keluar', rekan: r.nama, rekan_jabatan: r.jabatan,
+                shift_saya: saya, shift_rekan: dia, alasan: alasan.value.trim(),
+                status: 'menunggu_rekan', catatan: null
+            });
+            form.reset();
+            selRekan.dispatchEvent(new Event('change'));
+            render();
+            toast('Permintaan dikirim ke ' + depan(r.nama) + '. Menunggu persetujuan rekan.');
+        }
+    });
+
+    render();
+})();
