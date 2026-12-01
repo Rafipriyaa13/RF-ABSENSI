@@ -6,6 +6,7 @@ DROP TABLE IF EXISTS izin_cuti CASCADE;
 DROP TABLE IF EXISTS jadwal    CASCADE;
 DROP TABLE IF EXISTS shift     CASCADE;
 DROP TABLE IF EXISTS users     CASCADE;
+DROP TABLE IF EXISTS tukar_shift CASCADE;
 DROP TABLE IF EXISTS password_resets CASCADE;
 
 -- 1. USERS
@@ -40,26 +41,27 @@ CREATE TABLE shift (
 CREATE TABLE jadwal (
     id         SERIAL PRIMARY KEY,
     user_id    INT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    shift_id   INT  NOT NULL REFERENCES shift(id) ON DELETE RESTRICT,
+    shift_id   INT  REFERENCES shift(id) ON DELETE RESTRICT,
     created_by INT  NOT NULL REFERENCES users(id),
     tanggal    DATE NOT NULL,
     status     VARCHAR(10) NOT NULL DEFAULT 'terjadwal'
                CHECK (status IN ('terjadwal', 'libur')),
-    UNIQUE (user_id, tanggal)          -- satu pegawai satu shift per hari
+    CONSTRAINT uq_jadwal_user_tanggal UNIQUE (user_id, tanggal) DEFERRABLE INITIALLY IMMEDIATE,
+    CONSTRAINT chk_jadwal_shift CHECK (status = 'libur' OR shift_id IS NOT NULL)
 );
 
 -- 4. IZIN_CUTI
 CREATE TABLE izin_cuti (
-    id              SERIAL PRIMARY KEY,
-    user_id         INT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    approved_by     INT  REFERENCES users(id),     -- NULL selama masih menunggu
-    jenis           VARCHAR(10) NOT NULL CHECK (jenis IN ('izin', 'sakit', 'cuti')),
-    tanggal_mulai   DATE NOT NULL,
-    tanggal_selesai DATE NOT NULL,
+    id               SERIAL PRIMARY KEY,
+    user_id          INT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    approved_by      INT  REFERENCES users(id),     -- NULL selama masih menunggu
+    jenis            VARCHAR(10) NOT NULL CHECK (jenis IN ('izin', 'sakit', 'cuti')),
+    tanggal_mulai    DATE NOT NULL,
+    tanggal_selesai  DATE NOT NULL,
     alasan           TEXT NOT NULL,
     lampiran         VARCHAR(255),
-    status_approval VARCHAR(10) NOT NULL DEFAULT 'menunggu'
-                    CHECK (status_approval IN ('menunggu', 'disetujui', 'ditolak')),
+    status_approval  VARCHAR(10) NOT NULL DEFAULT 'menunggu'
+                     CHECK (status_approval IN ('menunggu', 'disetujui', 'ditolak')),
     alasan_penolakan TEXT,
     CHECK (tanggal_selesai >= tanggal_mulai),
     CONSTRAINT chk_alasan_tolak
@@ -75,19 +77,56 @@ CREATE TABLE absensi (
     check_out        TIMESTAMP,
     status_kehadiran VARCHAR(15) NOT NULL
                      CHECK (status_kehadiran IN ('tepat_waktu', 'terlambat')),
-    UNIQUE (jadwal_id),            
+    UNIQUE (jadwal_id),
     CHECK (check_out IS NULL OR check_out >= check_in)
 );
 
+-- 6. RESET PASSWORD
 CREATE TABLE password_resets (
-    id SERIAL PRIMARY KEY,
-    email VARCHAR(100) NOT NULL,
-    token VARCHAR(255) NOT NULL,
+    id         SERIAL PRIMARY KEY,
+    email      VARCHAR(100) NOT NULL,
+    token      VARCHAR(255) NOT NULL,
     expires_at TIMESTAMP NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_jadwal_tanggal   ON jadwal (tanggal);
-CREATE INDEX idx_jadwal_user      ON jadwal (user_id, tanggal);
-CREATE INDEX idx_izin_user_status ON izin_cuti (user_id, status_approval);
-CREATE INDEX idx_absensi_user     ON absensi (user_id);
+-- 7. TUKAR_SHIFT
+CREATE TABLE tukar_shift (
+    id                SERIAL PRIMARY KEY,
+    pemohon_id        INT NOT NULL REFERENCES users(id),
+    rekan_id          INT NOT NULL REFERENCES users(id),
+    jadwal_pemohon    INT NOT NULL REFERENCES jadwal(id),
+    jadwal_rekan      INT NOT NULL REFERENCES jadwal(id),
+    status            VARCHAR(20) NOT NULL DEFAULT 'menunggu_rekan'
+                      CHECK (status IN ('menunggu_rekan', 'menunggu_manager', 'disetujui', 'ditolak_rekan', 'ditolak_manager')),
+    catatan_penolakan TEXT,
+    alasan            TEXT NOT NULL
+                      CHECK (char_length(btrim(alasan)) BETWEEN 1 AND 300),
+    waktu_dibuat      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    waktu_diputuskan  TIMESTAMP,
+    diputuskan_oleh   INT REFERENCES users(id),
+    CONSTRAINT chk_pemohon_rekan_berbeda CHECK (pemohon_id <> rekan_id),
+    CONSTRAINT chk_jadwal_berbeda CHECK (jadwal_pemohon <> jadwal_rekan),
+    CONSTRAINT chk_catatan_tolak
+        CHECK (status NOT IN ('ditolak_rekan', 'ditolak_manager')
+               OR (catatan_penolakan IS NOT NULL AND btrim(catatan_penolakan) <> '')),
+    CONSTRAINT chk_keputusan_manager
+        CHECK (status NOT IN ('disetujui', 'ditolak_manager')
+               OR (diputuskan_oleh IS NOT NULL AND waktu_diputuskan IS NOT NULL))
+);
+
+CREATE INDEX idx_jadwal_tanggal        ON jadwal (tanggal);
+CREATE INDEX idx_jadwal_user           ON jadwal (user_id, tanggal);
+CREATE INDEX idx_izin_user_status      ON izin_cuti (user_id, status_approval);
+CREATE INDEX idx_absensi_user          ON absensi (user_id);
+
+-- Index untuk pencarian token reset password & daftar pengajuan tukar shift
+CREATE INDEX idx_password_resets_token ON password_resets (token);
+CREATE INDEX idx_tukar_pemohon         ON tukar_shift (pemohon_id, status);
+CREATE INDEX idx_tukar_rekan           ON tukar_shift (rekan_id, status);
+
+-- Cegah 1 jadwal masuk ke 2 pengajuan aktif bersamaan
+CREATE UNIQUE INDEX uq_ts_aktif_pemohon ON tukar_shift (jadwal_pemohon)
+    WHERE status IN ('menunggu_rekan', 'menunggu_manager');
+CREATE UNIQUE INDEX uq_ts_aktif_rekan   ON tukar_shift (jadwal_rekan)
+    WHERE status IN ('menunggu_rekan', 'menunggu_manager');
