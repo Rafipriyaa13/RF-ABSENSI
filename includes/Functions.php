@@ -37,3 +37,19 @@ function jendela_shift($tanggal, $jamMulai, $jamSelesai) {
     }
     return [$mulai, $selesai];
 }
+
+function format_jadwal(array $row): array
+{
+    static $HARI  = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    static $BULAN = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+    $d = new DateTimeImmutable($row['tanggal']);
+
+    return [
+        'id'      => (int) $row['id'],
+        'tanggal' => $d->format('Y-m-d'),
+        'label'   => $HARI[(int) $d->format('w')] . ', ' . $d->format('j') . ' ' . $BULAN[(int) $d->format('n')],
+        'shift'   => $row['nama_shift'] ?? '-',
+        'jam'     => $row['jam'] ?? '-',
+    ];
+}

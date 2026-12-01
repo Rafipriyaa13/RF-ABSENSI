@@ -300,501 +300,79 @@
     });
 })();
 
-    function bukaModalTolak(btn) {
-        document.getElementById('tolak-id').value = btn.dataset.id;
-        document.getElementById('tolak-nama').textContent = btn.dataset.nama;
+function bukaModalTolak(btn) {
+    document.getElementById('tolak-id').value = btn.dataset.id;
+    document.getElementById('tolak-nama').textContent = btn.dataset.nama;
 
-        const alasanInput = document.getElementById('tolak-alasan');
-        alasanInput.value = '';
+    const alasanInput = document.getElementById('tolak-alasan');
+    alasanInput.value = '';
 
-        document.getElementById('modal-tolak').showModal();
-        alasanInput.focus();
+    document.getElementById('modal-tolak').showModal();
+    alasanInput.focus();
+}
+
+function bukaModalDokumen(btn) {
+    const namaFile = btn.dataset.file;
+    const fileUrl = '/uploads/izin/' + encodeURIComponent(namaFile);
+    const ekstensi = namaFile.split('.').pop().toLowerCase();
+
+    const modal = document.getElementById('modal-dokumen');
+    const imgEl = document.getElementById('doc-img');
+    const pdfEl = document.getElementById('doc-pdf');
+    const linkEl = document.getElementById('doc-download');
+
+    document.getElementById('doc-nama').textContent = btn.dataset.nama;
+    document.getElementById('doc-jenis').textContent = btn.dataset.jenis;
+    linkEl.href = fileUrl;
+
+    // Reset tampilan sebelumnya
+    imgEl.style.display = 'none';
+    imgEl.src = '';
+    pdfEl.style.display = 'none';
+    pdfEl.removeAttribute('data');
+
+    modal.showModal();
+
+    if (ekstensi === 'pdf') {
+        pdfEl.setAttribute('data', fileUrl);
+        pdfEl.style.display = 'block';
+    } else {
+        imgEl.src = fileUrl;
+        imgEl.style.display = 'block';
     }
+}
 
-   function bukaModalDokumen(btn) {
-        const namaFile = btn.dataset.file;
-        const fileUrl = '/uploads/izin/' + encodeURIComponent(namaFile);
-        const ekstensi = namaFile.split('.').pop().toLowerCase();
+function tutupModalDokumen() {
+    const modal = document.getElementById('modal-dokumen');
+    document.getElementById('doc-img').src = '';
+    document.getElementById('doc-pdf').removeAttribute('data');
+    modal.close();
+}
 
-        const modal = document.getElementById('modal-dokumen');
-        const imgEl = document.getElementById('doc-img');
-        const pdfEl = document.getElementById('doc-pdf');
-        const linkEl = document.getElementById('doc-download');
-
-        document.getElementById('doc-nama').textContent = btn.dataset.nama;
-        document.getElementById('doc-jenis').textContent = btn.dataset.jenis;
-        linkEl.href = fileUrl;
-
-        // Reset tampilan sebelumnya
-        imgEl.style.display = 'none';
-        imgEl.src = '';
-        pdfEl.style.display = 'none';
-        pdfEl.removeAttribute('data');
-
-        modal.showModal();
-
-        if (ekstensi === 'pdf') {
-            pdfEl.setAttribute('data', fileUrl);
-            pdfEl.style.display = 'block';
-        } else {
-            imgEl.src = fileUrl;
-            imgEl.style.display = 'block';
-        }
-    }
-
-    function tutupModalDokumen() {
-        const modal = document.getElementById('modal-dokumen');
-        document.getElementById('doc-img').src = '';
-        document.getElementById('doc-pdf').removeAttribute('data');
-        modal.close();
-    }
-
-    // Tutup modal dokumen jika klik area backdrop di luar kotak dialog
-    const modalDokumen = document.getElementById('modal-dokumen');
-    if (modalDokumen) {
-        modalDokumen.addEventListener('click', function (e) {
-            if (e.target === this) {
-                tutupModalDokumen();
-            }
-        });
-    }
-
-    document.addEventListener('DOMContentLoaded', function () {
-        const form = document.getElementById('izin-filter-form');
-        const searchInput = document.getElementById('izin-q');
-        if (!form || !searchInput) return;   // bukan halaman izin
-
-        if (searchInput.value.trim() !== '') {
-            searchInput.focus();
-            const len = searchInput.value.length;
-            searchInput.setSelectionRange(len, len);
-        }
-
-        let timer;
-        searchInput.addEventListener('input', function () {
-            clearTimeout(timer);
-            timer = setTimeout(() => form.submit(), 600);
-        });
-    });
-
-// ===== Halaman Tukar Shift (pegawai/tukar_shift.php) =====
-(function () {
-    var root = document.getElementById('ts-root');
-    if (!root) return;                      // bukan halaman ini
-
-    var jadwal = JSON.parse(root.dataset.jadwal || '[]');
-    var rekan = JSON.parse(root.dataset.rekan || '[]');
-    var data = JSON.parse(root.dataset.permintaan || '[]');
-
-    var form = document.getElementById('ts-form');
-    var selSaya = document.getElementById('ts-saya');
-    var selRekan = document.getElementById('ts-rekan');
-    var selShiftRekan = document.getElementById('ts-shift-rekan');
-    var alasan = document.getElementById('ts-alasan');
-    var preview = document.getElementById('ts-preview');
-    var errBox = document.getElementById('ts-error');
-    var listMasuk = document.getElementById('ts-masuk');
-    var listRiwayat = document.getElementById('ts-riwayat');
-    var counter = document.getElementById('ts-count');
-    var toastEl = document.getElementById('toast');
-
-    var STATUS = {
-        menunggu_rekan:   ['Menunggu rekan',   'wait'],
-        menunggu_manager: ['Menunggu manager', 'info'],
-        disetujui:        ['Disetujui',        'ok'],
-        ditolak_rekan:    ['Ditolak rekan',    'bad'],
-        ditolak_manager:  ['Ditolak manager',  'bad']
-    };
-    var LANGKAH = {
-        menunggu_rekan:   ['done', 'now',  'todo'],
-        menunggu_manager: ['done', 'done', 'now'],
-        disetujui:        ['done', 'done', 'done'],
-        ditolak_rekan:    ['done', 'fail', 'todo'],
-        ditolak_manager:  ['done', 'done', 'fail']
-    };
-    var NAMA_LANGKAH = ['Diajukan', 'Setuju rekan', 'Setuju manager'];
-
-    function esc(s) {
-        return String(s).replace(/[&<>"']/g, function (c) {
-            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-        });
-    }
-    function depan(nama) { return String(nama).split(' ')[0]; }
-    function teksShift(s) { return s.label + ' \u00b7 ' + s.shift + ' (' + s.jam + ')'; }
-
-    function toast(pesan) {
-        toastEl.textContent = pesan;
-        toastEl.classList.add('show');
-        clearTimeout(toast.t);
-        toast.t = setTimeout(function () { toastEl.classList.remove('show'); }, 2800);
-    }
-
-    // ----- Potongan tampilan -----
-    var PANAH = '<svg class="ts-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/></svg>';
-
-    function kotak(judul, s) {
-        return '<div class="ts-box"><small>' + esc(judul) + '</small><b>' + esc(s.label) + '</b><span>' + esc(s.shift) + ' (' + esc(s.jam) + ')</span></div>';
-    }
-    function tukar(saya, dia, namaRekan) {
-        return '<div class="ts-swap">' + kotak('Shift kamu', saya) + PANAH + kotak('Shift ' + depan(namaRekan), dia) + '</div>';
-    }
-    function langkah(status) {
-        var st = LANGKAH[status];
-        return '<ol class="ts-steps">' + NAMA_LANGKAH.map(function (n, i) {
-            return '<li class="' + st[i] + '"><i></i><span>' + esc(n) + '</span></li>';
-        }).join('') + '</ol>';
-    }
-    function lencana(status) {
-        return '<span class="ts-badge ts-' + STATUS[status][1] + '">' + STATUS[status][0] + '</span>';
-    }
-
-    // ----- Daftar -----
-    function render() {
-        var masuk = data.filter(function (p) { return p.arah === 'masuk' && p.status === 'menunggu_rekan'; });
-        var riwayat = data.filter(function (p) { return !(p.arah === 'masuk' && p.status === 'menunggu_rekan'); });
-
-        counter.textContent = masuk.length;
-        counter.hidden = masuk.length === 0;
-
-        listMasuk.innerHTML = masuk.map(function (p) {
-            return '<section class="ts-item">' +
-                '<div class="ts-top"><div><b>' + esc(p.rekan) + '</b><small>' + esc(p.rekan_jabatan) + ' &middot; mengajak tukar shift</small></div></div>' +
-                tukar(p.shift_saya, p.shift_rekan, p.rekan) +
-                '<p class="ts-alasan">Alasan: ' + esc(p.alasan) + '</p>' +
-                '<div class="ts-actions">' +
-                    '<button type="button" class="ts-btn ts-btn-no" data-aksi="tolak" data-id="' + p.id + '">Tolak</button>' +
-                    '<button type="button" class="ts-btn ts-btn-yes" data-aksi="setuju" data-id="' + p.id + '">Setujui</button>' +
-                '</div>' +
-                '<p class="ts-hint">Jika kamu setuju, permintaan diteruskan ke manager.</p>' +
-            '</section>';
-        }).join('') || '<p class="ts-empty">Tidak ada permintaan yang menunggu persetujuanmu.</p>';
-
-        listRiwayat.innerHTML = riwayat.map(function (p) {
-            var arah = p.arah === 'keluar' ? 'Ke ' : 'Dari ';
-            return '<section class="ts-item">' +
-                '<div class="ts-top"><div><b>' + arah + esc(p.rekan) + '</b><small>' + esc(p.rekan_jabatan) + '</small></div>' + lencana(p.status) + '</div>' +
-                tukar(p.shift_saya, p.shift_rekan, p.rekan) +
-                '<p class="ts-alasan">Alasan: ' + esc(p.alasan) + '</p>' +
-                langkah(p.status) +
-                (p.catatan ? '<div class="ts-note ts-note-' + (p.status === 'disetujui' ? 'ok' : 'bad') + '">' + esc(p.catatan) + '</div>' : '') +
-            '</section>';
-        }).join('') || '<p class="ts-empty">Belum ada riwayat permintaan.</p>';
-    }
-
-    // ----- Setuju / tolak permintaan masuk -----
-    listMasuk.addEventListener('click', function (e) {
-        var b = e.target.closest('button[data-aksi]');
-        if (!b) return;
-        var p = data.filter(function (x) { return x.id === +b.dataset.id; })[0];
-        if (!p) return;
-
-        if (b.dataset.aksi === 'setuju') {
-            if (!confirm('Setujui tukar shift dengan ' + p.rekan + '? Permintaan akan diteruskan ke manager.')) return;
-            p.status = 'menunggu_manager';
-            toast('Kamu menyetujui. Permintaan diteruskan ke manager.');
-        } else {
-            if (!confirm('Tolak permintaan tukar shift dari ' + p.rekan + '?')) return;
-            p.status = 'ditolak_rekan';
-            p.catatan = 'Kamu menolak permintaan ini.';
-            toast('Permintaan ditolak.');
-        }
-        render();
-    });
-
-    // ----- Formulir -----
-    jadwal.forEach(function (s) {
-        selSaya.add(new Option(teksShift(s), s.id));
-    });
-    rekan.forEach(function (r) {
-        selRekan.add(new Option(r.nama + ' (' + r.jabatan + ')', r.id));
-    });
-
-    function rekanTerpilih() {
-        return rekan.filter(function (r) { return String(r.id) === selRekan.value; })[0];
-    }
-    function cariShift(daftar, id) {
-        return daftar.filter(function (s) { return String(s.id) === String(id); })[0];
-    }
-
-    selRekan.addEventListener('change', function () {
-        var r = rekanTerpilih();
-        selShiftRekan.length = 0;
-        if (!r) {
-            selShiftRekan.add(new Option('Pilih rekan terlebih dahulu', ''));
-            selShiftRekan.disabled = true;
-        } else {
-            selShiftRekan.add(new Option('Pilih shift ' + depan(r.nama) + '...', ''));
-            r.jadwal.forEach(function (s) { selShiftRekan.add(new Option(teksShift(s), s.id)); });
-            selShiftRekan.disabled = false;
-        }
-        perbaruiPratinjau();
-    });
-
-    function perbaruiPratinjau() {
-        var r = rekanTerpilih();
-        var saya = cariShift(jadwal, selSaya.value);
-        var dia = r ? cariShift(r.jadwal, selShiftRekan.value) : null;
-        if (saya && dia) {
-            preview.innerHTML = tukar(saya, dia, r.nama);
-            preview.hidden = false;
-        } else {
-            preview.hidden = true;
-        }
-    }
-    selSaya.addEventListener('change', perbaruiPratinjau);
-    selShiftRekan.addEventListener('change', perbaruiPratinjau);
-
-    function tampilGalat(daftar) {
-        errBox.innerHTML = daftar.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('');
-        errBox.hidden = daftar.length === 0;
-        if (daftar.length) errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-
-    form.addEventListener('submit', function (e) {
-        var r = rekanTerpilih();
-        var saya = cariShift(jadwal, selSaya.value);
-        var dia = r ? cariShift(r.jadwal, selShiftRekan.value) : null;
-        var salah = [];
-
-        if (!saya) salah.push('Pilih shift kamu yang ingin ditukar.');
-        if (!r) salah.push('Pilih rekan yang akan diajak bertukar.');
-        else if (!dia) salah.push('Pilih shift rekan yang diminta.');
-        if (saya && dia && saya.tanggal === dia.tanggal && saya.shift === dia.shift) {
-            salah.push('Kedua shift sama persis, tidak perlu ditukar.');
-        }
-        if (alasan.value.trim().length < 5) salah.push('Alasan wajib diisi (minimal 5 karakter).');
-
-        if (salah.length) {
-            e.preventDefault();
-            tampilGalat(salah);
-            return;
-        }
-        tampilGalat([]);
-
-        // Mode contoh tampilan: belum ada backend, jadi permintaan hanya ditambahkan di layar
-        if (form.hasAttribute('data-demo')) {
-            e.preventDefault();
-            data.unshift({
-                id: Date.now(), arah: 'keluar', rekan: r.nama, rekan_jabatan: r.jabatan,
-                shift_saya: saya, shift_rekan: dia, alasan: alasan.value.trim(),
-                status: 'menunggu_rekan', catatan: null
-            });
-            form.reset();
-            selRekan.dispatchEvent(new Event('change'));
-            render();
-            toast('Permintaan dikirim ke ' + depan(r.nama) + '. Menunggu persetujuan rekan.');
+// Tutup modal dokumen jika klik area backdrop di luar kotak dialog
+const modalDokumen = document.getElementById('modal-dokumen');
+if (modalDokumen) {
+    modalDokumen.addEventListener('click', function (e) {
+        if (e.target === this) {
+            tutupModalDokumen();
         }
     });
+}
 
-    render();
-})();
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('izin-filter-form');
+    const searchInput = document.getElementById('izin-q');
+    if (!form || !searchInput) return;   // bukan halaman izin
 
-// ===== Halaman Tukar Shift - Manager (manager/tukar_shift/index.php) =====
-(function () {
-    var panel = document.getElementById('mt-panel');
-    if (!panel) return;                         // bukan halaman ini
-
-    var data = [];
-    try { data = JSON.parse(panel.dataset.permintaan || '[]'); } catch (e) { data = []; }
-
-    var tabs    = document.querySelectorAll('#mt-tabs button');
-    var rowsEl  = document.getElementById('mt-rows');
-    var statsEl = document.getElementById('mt-stats');
-    var qEl     = document.getElementById('mt-q');
-    var dialog  = document.getElementById('mt-dialog');
-    var dInfo   = document.getElementById('mt-d-info');
-    var dAlasan = document.getElementById('mt-d-alasan');
-    var dErr    = document.getElementById('mt-d-err');
-
-    var STATUS = {
-        menunggu_rekan:   ['Menunggu rekan',   'menunggu'],
-        menunggu_manager: ['Perlu persetujuan', 'info'],
-        disetujui:        ['Disetujui',        'disetujui'],
-        ditolak_rekan:    ['Ditolak rekan',    'ditolak'],
-        ditolak_manager:  ['Ditolak manager',  'ditolak']
-    };
-    var URUTAN = { menunggu_manager: 0, menunggu_rekan: 1, disetujui: 2, ditolak_manager: 3, ditolak_rekan: 3 };
-
-    var filter = 'menunggu_manager';
-    var kataKunci = '';
-    var targetTolak = null;
-
-    function esc(s) {
-        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-        });
-    }
-    function depan(nama) { return String(nama).split(' ')[0]; }
-
-    function cocokTab(r, f) {
-        if (f === 'semua') return true;
-        if (f === 'ditolak') return r.status === 'ditolak_rekan' || r.status === 'ditolak_manager';
-        return r.status === f;
-    }
-    function hitung(f) {
-        return data.filter(function (r) { return cocokTab(r, f); }).length;
+    if (searchInput.value.trim() !== '') {
+        searchInput.focus();
+        const len = searchInput.value.length;
+        searchInput.setSelectionRange(len, len);
     }
 
-    function toast(msg) {
-        var t = document.getElementById('toast');
-        if (!t) return;
-        t.textContent = msg;
-        t.classList.add('show');
-        clearTimeout(toast.timer);
-        toast.timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
-    }
-
-    // ---------- Render ----------
-    function renderStats() {
-        var kartu = [
-            ['Perlu persetujuan', hitung('menunggu_manager')],
-            ['Menunggu rekan',    hitung('menunggu_rekan')],
-            ['Disetujui',         hitung('disetujui')],
-            ['Ditolak',           hitung('ditolak')]
-        ];
-        statsEl.innerHTML = kartu.map(function (k) {
-            return '<article class="card stat"><span class="stat-label">' + k[0] + '</span>' +
-                   '<p class="stat-value">' + k[1] + ' <small>Permintaan</small></p></article>';
-        }).join('');
-    }
-
-    function renderTabs() {
-        tabs.forEach(function (b) {
-            if (!b.dataset.label) b.dataset.label = b.textContent.trim();
-            var aktif = b.dataset.status === filter;
-            b.classList.toggle('active', aktif);
-            b.setAttribute('aria-pressed', aktif ? 'true' : 'false');
-            b.innerHTML = esc(b.dataset.label) + ' <span class="count">' + hitung(b.dataset.status) + '</span>';
-        });
-    }
-
-    function htmlShift(nama, s) {
-        return '<div class="mt-shift"><span class="mt-shift-who">' + esc(depan(nama)) + ' memberi</span>' +
-               '<span class="mt-shift-val">' + esc(s.label) + ' &middot; ' + esc(s.shift) +
-               ' <small>(' + esc(s.jam) + ')</small></span></div>';
-    }
-
-    function htmlAksi(r) {
-        if (r.status !== 'menunggu_manager') return '<span class="muted">&mdash;</span>';
-        return '<div class="aksi">' +
-               '<button type="button" class="btn-aksi setuju" data-act="setuju" data-id="' + esc(r.id) + '">Setujui</button>' +
-               '<button type="button" class="btn-aksi tolak" data-act="tolak" data-id="' + esc(r.id) + '">Tolak</button>' +
-               '</div>';
-    }
-
-    function renderRows() {
-        var q = kataKunci.trim().toLowerCase();
-        var list = data
-            .filter(function (r) {
-                if (!cocokTab(r, filter)) return false;
-                if (!q) return true;
-                return r.pemohon.nama.toLowerCase().indexOf(q) !== -1 ||
-                       r.rekan.nama.toLowerCase().indexOf(q) !== -1;
-            })
-            .sort(function (a, b) {
-                return (URUTAN[a.status] - URUTAN[b.status]) || (Number(b.id) - Number(a.id));
-            });
-
-        if (!list.length) {
-            rowsEl.innerHTML = '<tr class="mt-empty"><td colspan="6">' +
-                (q ? 'Tidak ada permintaan yang cocok dengan "' + esc(kataKunci.trim()) + '".'
-                   : 'Belum ada permintaan pada kategori ini.') + '</td></tr>';
-            return;
-        }
-
-        rowsEl.innerHTML = list.map(function (r) {
-            var st = STATUS[r.status] || [r.status, 'menunggu'];
-            var peringatan = (r.peringatan || []).map(function (p) {
-                return '<div class="mt-warn">&#9888; ' + esc(p) + '</div>';
-            }).join('');
-            var catatan = r.catatan ? '<div class="mt-note">Catatan: ' + esc(r.catatan) + '</div>' : '';
-
-            return '<tr data-id="' + esc(r.id) + '">' +
-                '<td data-label="Pemohon"><strong>' + esc(r.pemohon.nama) + '</strong><div class="muted">' + esc(r.pemohon.jabatan) + '</div></td>' +
-                '<td data-label="Rekan"><strong>' + esc(r.rekan.nama) + '</strong><div class="muted">' + esc(r.rekan.jabatan) + '</div></td>' +
-                '<td data-label="Pertukaran Shift">' + htmlShift(r.pemohon.nama, r.shift_pemohon) +
-                    htmlShift(r.rekan.nama, r.shift_rekan) + peringatan + '</td>' +
-                '<td data-label="Alasan">' + esc(r.alasan) + catatan + '<div class="muted">' + esc(r.diajukan) + '</div></td>' +
-                '<td data-label="Status"><span class="st st-' + st[1] + '">' + esc(st[0]) + '</span></td>' +
-                '<td data-label="Aksi">' + htmlAksi(r) + '</td>' +
-                '</tr>';
-        }).join('');
-    }
-
-    function render() {
-        renderStats();
-        renderTabs();
-        renderRows();
-    }
-
-    function cari(id) {
-        for (var i = 0; i < data.length; i++) if (String(data[i].id) === String(id)) return data[i];
-        return null;
-    }
-
-    // ---------- Tab & pencarian ----------
-    tabs.forEach(function (b) {
-        b.addEventListener('click', function () {
-            filter = b.dataset.status;
-            render();
-        });
+    let timer;
+    searchInput.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(() => form.submit(), 600);
     });
-
-    qEl.addEventListener('input', function () {
-        kataKunci = qEl.value;
-        renderRows();
-    });
-
-    // ---------- Aksi Setujui / Tolak ----------
-    rowsEl.addEventListener('click', function (e) {
-        var btn = e.target.closest('button[data-act]');
-        if (!btn) return;
-        var r = cari(btn.dataset.id);
-        if (!r || r.status !== 'menunggu_manager') return;
-
-        if (btn.dataset.act === 'setuju') {
-            if (!confirm('Setujui tukar shift ' + r.pemohon.nama + ' dan ' + r.rekan.nama + '?')) return;
-            r.status = 'disetujui';
-            r.catatan = 'Disetujui oleh manager.';
-            render();
-            toast('Tukar shift ' + depan(r.pemohon.nama) + ' & ' + depan(r.rekan.nama) + ' disetujui.');
-        } else {
-            targetTolak = r;
-            dInfo.textContent = r.pemohon.nama + ' \u21C4 ' + r.rekan.nama;
-            dAlasan.value = '';
-            dErr.hidden = true;
-            dialog.showModal();
-            dAlasan.focus();
-        }
-    });
-
-    // ---------- Dialog penolakan ----------
-    function tutupDialog() {
-        targetTolak = null;
-        if (dialog.open) dialog.close();
-    }
-    document.getElementById('mt-d-close').addEventListener('click', tutupDialog);
-    document.getElementById('mt-d-batal').addEventListener('click', tutupDialog);
-    dialog.addEventListener('click', function (e) { if (e.target === dialog) tutupDialog(); });
-    dialog.addEventListener('close', function () { targetTolak = null; });
-
-    document.getElementById('mt-d-kirim').addEventListener('click', function () {
-        var teks = dAlasan.value.trim();
-        if (teks.length < 5) {
-            dErr.textContent = 'Alasan penolakan wajib diisi (minimal 5 karakter).';
-            dErr.hidden = false;
-            dAlasan.focus();
-            return;
-        }
-        var r = targetTolak;
-        if (!r) return;
-        r.status = 'ditolak_manager';
-        r.catatan = teks;
-        tutupDialog();
-        render();
-        toast('Permintaan ' + depan(r.pemohon.nama) + ' ditolak.');
-    });
-    dAlasan.addEventListener('input', function () { dErr.hidden = true; });
-
-    render();
-})();
+});
