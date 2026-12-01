@@ -3080,3 +3080,23 @@ body.nav-collapsed .main {
         text-align: right
     }
 }
+
+/* ---------- Pindah mode manager <-> pegawai (sidebar) ---------- */
+.mode-wrap { margin-top: auto; padding: 0 12px 12px }
+.mode-wrap + .me { margin-top: 0 }
+
+.mode-switch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--ink)
+}
+
+.mode-switch:hover { background: var(--head) }
+.mode-switch svg { flex: none; width: 18px; height: 18px; color: var(--muted) }
+.mode-switch b { display: block; font-size: 13px }
+.mode-switch small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--muted) }

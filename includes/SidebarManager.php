@@ -20,6 +20,13 @@ $namaLogin = $_SESSION['nama'] ?? 'Store Manager';
             <a href="<?= $url ?>" class="<?= ($activeMenu ?? '') === $key ? 'active' : '' ?>"><?= $label ?></a>
         <?php endforeach; ?>
     </nav>
+    <!-- Manager juga pegawai: pindah untuk melihat absen & jadwal pribadi -->
+    <div class="mode-wrap">
+        <a href="/pegawai/dashboard.php" class="mode-switch">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/></svg>
+            <span><b>Halaman Pegawai</b><small>Lihat absen &amp; jadwal pribadimu</small></span>
+        </a>
+    </div>
     <div class="me">
         <div class="avatar"></div>
         <div>
