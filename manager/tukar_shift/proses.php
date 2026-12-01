@@ -3,7 +3,7 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
-cek_role('manager');
+cek_role('manager');   // aktifkan setelah login selesai
 
 date_default_timezone_set('Asia/Jakarta');
 $pdo->exec("SET TIME ZONE 'Asia/Jakarta'");

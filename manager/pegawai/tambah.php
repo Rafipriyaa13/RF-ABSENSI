@@ -2,8 +2,8 @@
 // manager/pegawai/tambah.php
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../config/database.php';
-// require_once __DIR__ . '/../../includes/Auth.php';
-// cek_role('manager');   // aktifkan setelah login selesai
+require_once __DIR__ . '/../../includes/Auth.php';
+cek_role('manager');   // aktifkan setelah login selesai
 
 $pageTitle    = 'Tambah Pegawai';
 $pageSubtitle = 'Menambahkan data pegawai baru ke sistem';

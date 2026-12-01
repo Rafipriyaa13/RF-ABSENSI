@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../includes/Auth.php';
+cek_role('pegawai');   // aktifkan setelah login selesai
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: /pegawai/izin_cuti/');
