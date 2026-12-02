@@ -3,8 +3,7 @@
 // CSS ada di assets/css/style.css (bagian "Tukar shift")
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
-require_once __DIR__ . '/../../includes/Auth.php';
-cek_role('pegawai');   // aktifkan setelah login selesai
+require_once __DIR__ . '/../../includes/Auth.php';   // aktifkan setelah login selesai
 
 date_default_timezone_set('Asia/Jakarta');
 
