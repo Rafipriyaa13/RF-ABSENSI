@@ -376,3 +376,41 @@ document.addEventListener('DOMContentLoaded', function () {
         timer = setTimeout(() => form.submit(), 600);
     });
 });
+
+// ===== Form pegawai: jabatan mengikuti role (manager/pegawai/tambah.php & edit.php) =====
+(function () {
+    'use strict';
+
+    const role = document.getElementById('role');
+    const jabatan = document.getElementById('jabatan');
+    if (!role || !jabatan || jabatan.tagName !== 'SELECT') return;   // bukan halaman ini
+
+    const semua      = JSON.parse(jabatan.dataset.opsi || '[]');
+    const khusus     = JSON.parse(jabatan.dataset.khususManager || '[]');   // hanya untuk role manager
+    const jabManager = jabatan.dataset.jabatanManager || 'Store Manager';   // otomatis untuk role manager
+    const lama       = jabatan.dataset.lama || '';                          // nilai lama di luar daftar (halaman edit)
+
+    function isiJabatan() {
+        const isManager = role.value === 'manager';
+        const dipilih = jabatan.value;
+        const boleh = semua.filter((j) => isManager || khusus.indexOf(j) === -1);
+
+        jabatan.innerHTML = '';
+        jabatan.add(new Option('Pilih jabatan...', ''));
+        boleh.forEach((j) => jabatan.add(new Option(j, j)));
+        if (lama && semua.indexOf(lama) === -1) jabatan.add(new Option(lama + ' (data lama)', lama));
+
+        if (isManager) {
+            // Role manager: jabatan otomatis Store Manager dan dikunci
+            jabatan.value = jabManager;
+            jabatan.disabled = true;
+        } else {
+            jabatan.disabled = false;
+            // pertahankan pilihan bila masih diperbolehkan, kalau tidak kosongkan
+            jabatan.value = (boleh.indexOf(dipilih) !== -1 || (lama && semua.indexOf(lama) === -1 && dipilih === lama)) ? dipilih : '';
+        }
+    }
+
+    role.addEventListener('change', isiJabatan);
+    isiJabatan();
+})();

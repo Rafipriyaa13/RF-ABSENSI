@@ -34,6 +34,12 @@ function tanggal_valid(string $t): bool
     return $d && $d->format('Y-m-d') === $t;
 }
 
+// Daftar jabatan. "Store Manager" hanya boleh dipilih untuk role Manager.
+$daftarJabatan          = ['Store Manager', 'Cashier', 'Kitchen Staff', 'Crew'];
+$jabatanKhususManager   = ['Store Manager'];
+$jabatanOtomatisManager = 'Store Manager';   // terisi otomatis untuk role Manager
+$jabatanLamaDb          = $user['jabatan'] ?? '';   // nilai lama di DB (boleh di luar daftar)
+
 $errors = [];
 // Isi variabel awal dengan data lama dari DB
 $old = [
@@ -56,6 +62,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['email']    = strtolower($old['email']);
     $old['rfid_uid'] = strtoupper($old['rfid_uid']);
 
+    // Role manager selalu berjabatan Store Manager
+    // (select jabatan dikunci di browser sehingga tidak ikut terkirim)
+    if ($old['role'] === 'manager') {
+        $old['jabatan'] = $jabatanOtomatisManager;
+    }
+
     if ($old['nama'] === '' || mb_strlen($old['nama']) > 100) {
         $errors[] = 'Nama wajib diisi (maksimal 100 karakter).';
     }
@@ -68,8 +80,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!in_array($old['status'], ['aktif', 'nonaktif'], true)) {
         $errors[] = 'Status pegawai tidak valid.';
     }
-    if (mb_strlen($old['jabatan']) > 50) {
-        $errors[] = 'Jabatan maksimal 50 karakter.';
+    if ($old['jabatan'] !== '') {
+        // Jabatan lama di luar daftar tetap boleh asalkan tidak diubah
+        if (!in_array($old['jabatan'], $daftarJabatan, true) && $old['jabatan'] !== $jabatanLamaDb) {
+            $errors[] = 'Jabatan tidak valid.';
+        } elseif ($old['role'] !== 'manager' && in_array($old['jabatan'], $jabatanKhususManager, true)) {
+            $errors[] = 'Jabatan ' . $old['jabatan'] . ' hanya untuk role Manager.';
+        } elseif (mb_strlen($old['jabatan']) > 50) {
+            $errors[] = 'Jabatan maksimal 50 karakter.';
+        }
     }
     foreach (['kontrak_mulai' => 'mulai', 'kontrak_selesai' => 'selesai'] as $k => $label) {
         if ($old[$k] !== '' && !tanggal_valid($old[$k])) {
@@ -125,7 +144,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$daftarJabatan = ['Store Manager', 'Cashier', 'Kitchen Staff', 'Crew'];
+// Pilihan jabatan yang ditampilkan mengikuti role (Store Manager hanya untuk Manager)
+$opsiJabatan = array_values(array_filter(
+    $daftarJabatan,
+    fn($j) => $old['role'] === 'manager' || !in_array($j, $jabatanKhususManager, true)
+));
+// Saat render awal role manager langsung terkunci ke Store Manager
+$jabatanTampil = $old['role'] === 'manager' ? $jabatanOtomatisManager : $old['jabatan'];
+// Jabatan lama di luar daftar (data lama) tetap ditampilkan agar tidak hilang
+$jabatanDiLuarDaftar = ($jabatanTampil !== '' && !in_array($jabatanTampil, $daftarJabatan, true))
+    ? $jabatanTampil : '';
 
 include __DIR__ . '/../../includes/Header.php';
 ?>
@@ -166,11 +194,20 @@ include __DIR__ . '/../../includes/Header.php';
                     </div>
                     <div class="field">
                         <label for="jabatan">Jabatan <span>(opsional)</span></label>
-                        <input type="text" id="jabatan" name="jabatan" value="<?= e($old['jabatan']) ?>"
-                               list="jabatan-list" placeholder="Contoh: Cashier" maxlength="50">
-                        <datalist id="jabatan-list">
-                            <?php foreach ($daftarJabatan as $j): ?><option value="<?= e($j) ?>"><?php endforeach; ?>
-                        </datalist>
+                        <select id="jabatan" name="jabatan"
+                                <?= $old['role'] === 'manager' ? 'disabled' : '' ?>
+                                data-opsi="<?= e(json_encode($daftarJabatan)) ?>"
+                                data-khusus-manager="<?= e(json_encode($jabatanKhususManager)) ?>"
+                                data-jabatan-manager="<?= e($jabatanOtomatisManager) ?>"
+                                data-lama="<?= e($jabatanLamaDb) ?>">
+                            <option value="">Pilih jabatan...</option>
+                            <?php foreach ($opsiJabatan as $j): ?>
+                                <option value="<?= e($j) ?>" <?= $jabatanTampil === $j ? 'selected' : '' ?>><?= e($j) ?></option>
+                            <?php endforeach; ?>
+                            <?php if ($jabatanDiLuarDaftar !== ''): ?>
+                                <option value="<?= e($jabatanDiLuarDaftar) ?>" selected><?= e($jabatanDiLuarDaftar) ?> (data lama)</option>
+                            <?php endif; ?>
+                        </select>
                     </div>
                 </div>
                 <div class="field">

@@ -24,6 +24,11 @@ function tanggal_valid(string $t): bool
     return $d && $d->format('Y-m-d') === $t;
 }
 
+// Daftar jabatan. "Store Manager" hanya boleh dipilih untuk role Manager.
+$daftarJabatan          = ['Store Manager', 'Cashier', 'Kitchen Staff', 'Crew'];
+$jabatanKhususManager   = ['Store Manager'];
+$jabatanOtomatisManager = 'Store Manager';   // terisi otomatis untuk role Manager
+
 $errors = [];
 $old = ['nama' => '', 'email' => '', 'role' => 'pegawai', 'jabatan' => '',
         'kontrak_mulai' => '', 'kontrak_selesai' => '', 'rfid_uid' => ''];
@@ -35,6 +40,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['email']    = strtolower($old['email']);
     $old['rfid_uid'] = strtoupper($old['rfid_uid']);
 
+    // Role manager selalu berjabatan Store Manager
+    // (select jabatan dikunci di browser sehingga tidak ikut terkirim)
+    if ($old['role'] === 'manager') {
+        $old['jabatan'] = $jabatanOtomatisManager;
+    }
+
     if ($old['nama'] === '' || mb_strlen($old['nama']) > 100) {
         $errors[] = 'Nama wajib diisi (maksimal 100 karakter).';
     }
@@ -44,8 +55,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!in_array($old['role'], ['pegawai', 'manager'], true)) {
         $errors[] = 'Role akses tidak valid.';
     }
-    if (mb_strlen($old['jabatan']) > 50) {
-        $errors[] = 'Jabatan maksimal 50 karakter.';
+    if ($old['jabatan'] !== '') {
+        if (!in_array($old['jabatan'], $daftarJabatan, true)) {
+            $errors[] = 'Jabatan tidak valid.';
+        } elseif ($old['role'] !== 'manager' && in_array($old['jabatan'], $jabatanKhususManager, true)) {
+            $errors[] = 'Jabatan ' . $old['jabatan'] . ' hanya untuk role Manager.';
+        }
     }
     foreach (['kontrak_mulai' => 'mulai', 'kontrak_selesai' => 'selesai'] as $k => $label) {
         if ($old[$k] !== '' && !tanggal_valid($old[$k])) {
@@ -72,10 +87,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $stmt->execute([
                     buat_kode($pdo), $old['nama'], $old['email'], $old['role'],
-                    $old['jabatan']        ?: null,
-                    $old['kontrak_mulai']  ?: null,   // string kosong ditolak kolom DATE
+                    $old['jabatan']         ?: null,
+                    $old['kontrak_mulai']   ?: null,   // string kosong ditolak kolom DATE
                     $old['kontrak_selesai'] ?: null,
-                    $old['rfid_uid']       ?: null,   // dan melanggar UNIQUE bila dobel
+                    $old['rfid_uid']        ?: null,   // dan melanggar UNIQUE bila dobel
                 ]);
                 $sukses = true;
             } catch (PDOException $ex) {
@@ -105,7 +120,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $kodeBerikut = buat_kode($pdo);
-$daftarJabatan = ['Store Manager', 'Cashier', 'Kitchen Staff', 'Crew'];
+// Pilihan jabatan yang ditampilkan mengikuti role (Store Manager hanya untuk Manager)
+$opsiJabatan = array_values(array_filter(
+    $daftarJabatan,
+    fn($j) => $old['role'] === 'manager' || !in_array($j, $jabatanKhususManager, true)
+));
+// Saat render awal (mis. setelah error validasi) role manager langsung terkunci ke Store Manager
+$jabatanTampil = $old['role'] === 'manager' ? $jabatanOtomatisManager : $old['jabatan'];
 
 include __DIR__ . '/../../includes/Header.php';
 ?>
@@ -147,11 +168,16 @@ include __DIR__ . '/../../includes/Header.php';
                     </div>
                     <div class="field">
                         <label for="jabatan">Jabatan <span>(opsional)</span></label>
-                        <input type="text" id="jabatan" name="jabatan" value="<?= e($old['jabatan']) ?>"
-                               list="jabatan-list" placeholder="Contoh: Cashier" maxlength="50">
-                        <datalist id="jabatan-list">
-                            <?php foreach ($daftarJabatan as $j): ?><option value="<?= e($j) ?>"><?php endforeach; ?>
-                        </datalist>
+                        <select id="jabatan" name="jabatan"
+                                <?= $old['role'] === 'manager' ? 'disabled' : '' ?>
+                                data-opsi="<?= e(json_encode($daftarJabatan)) ?>"
+                                data-khusus-manager="<?= e(json_encode($jabatanKhususManager)) ?>"
+                                data-jabatan-manager="<?= e($jabatanOtomatisManager) ?>">
+                            <option value="">Pilih jabatan...</option>
+                            <?php foreach ($opsiJabatan as $j): ?>
+                                <option value="<?= e($j) ?>" <?= $jabatanTampil === $j ? 'selected' : '' ?>><?= e($j) ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                 </div>
             </div>
@@ -223,39 +249,5 @@ include __DIR__ . '/../../includes/Header.php';
     </aside>
 </div>
 
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    const chips = document.querySelectorAll('.chip');
-    const inputMulai = document.getElementById('kontrak_mulai');
-    const inputSelesai = document.getElementById('kontrak_selesai');
-
-    // Fungsi pembantu untuk memformat tanggal ke YYYY-MM-DD
-    function formatTanggal(date) {
-        const yyyy = date.getFullYear();
-        const mm = String(date.getMonth() + 1).padStart(2, '0');
-        const dd = String(date.getDate()).padStart(2, '0');
-        return `${yyyy}-${mm}-${dd}`;
-    }
-
-    chips.forEach(chip => {
-        chip.addEventListener('click', function() {
-            const tambahanBulan = parseInt(this.getAttribute('data-bulan'));
-
-            // Ambil tanggal dari kolom 'Mulai' jika sudah diisi, jika kosong pakai tanggal hari ini
-            const tanggalMulai = inputMulai.value ? new Date(inputMulai.value) : new Date();
-            
-            // Set nilai input mulai 
-            inputMulai.value = formatTanggal(tanggalMulai);
-
-            // Hitung tanggal selesai dengan menambahkan bulan
-            const tanggalSelesai = new Date(tanggalMulai);
-            tanggalSelesai.setMonth(tanggalSelesai.getMonth() + tambahanBulan);
-            
-            // Set nilai input selesai
-            inputSelesai.value = formatTanggal(tanggalSelesai);
-        });
-    });
-});
-</script>
-
+<?php /* Logika chip durasi kontrak, RFID, dan jabatan otomatis ada di assets/js/app.js */ ?>
 <?php include __DIR__ . '/../../includes/Footer.php'; ?>
