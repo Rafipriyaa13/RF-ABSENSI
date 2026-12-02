@@ -158,14 +158,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
         try {
             $pdo->beginTransaction();
 
-            $up = $pdo->prepare("
+            $upd = $pdo->prepare("
+                UPDATE jadwal
+                SET shift_id = ?, status = ?, created_by = ?
+                WHERE user_id = ? AND tanggal = ?
+            ");
+            $ins = $pdo->prepare("
                 INSERT INTO jadwal (user_id, shift_id, tanggal, status, created_by)
                 VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (user_id, tanggal) DO UPDATE
-                SET shift_id = EXCLUDED.shift_id, status = EXCLUDED.status, created_by = EXCLUDED.created_by
             ");
+
             foreach ($simpan as [$pid, $sid, $tgl, $status]) {
-                $up->execute([$pid, $sid, $tgl, $status, $idManager]);
+                $upd->execute([$sid, $status, $idManager, $pid, $tgl]);
+                if ($upd->rowCount() === 0) {
+                    $ins->execute([$pid, $sid, $tgl, $status, $idManager]);
+                }
             }
 
             $del = $pdo->prepare("DELETE FROM jadwal WHERE user_id = ? AND tanggal = ?");
