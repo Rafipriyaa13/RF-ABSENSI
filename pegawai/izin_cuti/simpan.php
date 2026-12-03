@@ -2,14 +2,18 @@
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Auth.php';
-cek_role('pegawai');   // aktifkan setelah login selesai
+cek_roles(['pegawai', 'manager']);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: /pegawai/izin_cuti/');
     exit;
 }
 
-$idPegawai      = (int)($_SESSION['user_id'] ?? 1);
+$idPegawai = (int)($_SESSION['user_id'] ?? -1);
+if ($idPegawai <= 0) {
+    header('Location: /auth/login.php');
+    exit;
+}
 $jenis          = $_POST['jenis'] ?? '';
 $tanggalMulai   = $_POST['tanggal_mulai'] ?? '';
 $tanggalSelesai = $_POST['tanggal_selesai'] ?? '';

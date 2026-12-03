@@ -4,10 +4,10 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';   // aktifkan setelah login selesai
-
+cek_roles(['pegawai', 'manager']);
 date_default_timezone_set('Asia/Jakarta');
 
-$idPegawai = (int) ($_SESSION['user_id'] ?? 0);
+$idPegawai = (int)($_SESSION['user_id'] ?? -1);
 if ($idPegawai <= 0) {
     header('Location: /auth/login.php');
     exit;

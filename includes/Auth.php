@@ -20,6 +20,16 @@ function cek_login():void
     }
 }
 
+function cek_roles(array $roles): void
+{
+    cek_login();
+
+    if (!in_array($_SESSION['role'] ?? '', $roles, true)) {
+        http_response_code(403);
+        exit('Akses ditolak.');
+    }
+}
+
 function cek_role(string $role): void
 {
     cek_login();

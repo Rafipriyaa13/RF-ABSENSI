@@ -1,8 +1,8 @@
 <?php
 require_once __DIR__ . '/../includes/Functions.php';
 require_once __DIR__ . '/../config/database.php';
-// require_once __DIR__ . '/../includes/Auth.php';
-// cek_role('pegawai');   // aktifkan setelah login selesai
+require_once __DIR__ . '/../includes/Auth.php';
+cek_roles(['pegawai', 'manager']);
 
 date_default_timezone_set('Asia/Jakarta');
 
@@ -31,8 +31,12 @@ function tgl_singkat($tanggal, $bulan)
     return $d->format('j') . ' ' . $bulan[(int)$d->format('n')] . ' ' . $d->format('Y');
 }
 
-// PEGAWAI SEMENTARA: ganti dengan $_SESSION['user_id'] setelah login selesai
-$idPegawai = (int)($_SESSION['user_id'] ?? 1);
+// ID pengguna sesuai login
+$idPegawai = (int)($_SESSION['user_id'] ?? -1);
+if ($idPegawai <= 0) {
+    header('Location: /auth/login.php');
+    exit;
+}
 
 $sekarang   = new DateTimeImmutable('now');
 $tglHariIni = $sekarang->format('Y-m-d');

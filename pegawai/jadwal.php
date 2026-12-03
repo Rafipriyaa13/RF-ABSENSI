@@ -2,9 +2,8 @@
 // Bagian backend AWAL =======================
 require_once __DIR__ . '/../includes/Functions.php';
 require_once __DIR__ . '/../config/database.php';
-// require_once __DIR__ . '/../includes/Auth.php';
-// cek_role('pegawai');   // aktifkan setelah login selesai
-
+require_once __DIR__ . '/../includes/Auth.php';
+cek_roles(['pegawai', 'manager']);
 date_default_timezone_set('Asia/Jakarta');
 
 /* =====================================================================
@@ -23,8 +22,11 @@ function jam($waktu)
     return $waktu ? substr($waktu, 0, 5) : '';
 }
 
-// PEGAWAI SEMENTARA: ganti dengan $_SESSION['user_id'] setelah login selesai
-$idPegawai = (int)($_SESSION['user_id'] ?? 1);
+$idPegawai = (int)($_SESSION['user_id'] ?? -1);
+if ($idPegawai <= 0) {
+    header('Location: /auth/login.php');
+    exit;
+}
 
 $hariIni = new DateTimeImmutable('today');
 $tglHariIni = $hariIni->format('Y-m-d');

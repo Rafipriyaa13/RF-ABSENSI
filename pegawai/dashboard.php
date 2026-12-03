@@ -2,16 +2,20 @@
 // Bagian backend AWAL =======================
 require_once __DIR__ . '/../includes/Functions.php';
 require_once __DIR__ . '/../config/database.php';
-// require_once __DIR__ . '/../includes/Auth.php';
-// cek_role('pegawai');   // aktifkan setelah login selesai
+require_once __DIR__ . '/../includes/Auth.php';
+cek_roles(['pegawai', 'manager']);
+
+$idPegawai = (int)($_SESSION['user_id'] ?? -1);
+if ($idPegawai <= 0) {
+    header('Location: /auth/login.php');
+    exit;
+}
 
 date_default_timezone_set('Asia/Jakarta');
 
 $HARI  = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 $BULAN = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-// PEGAWAI SEMENTARA: ganti dengan $_SESSION['user_id'] setelah login selesai
-$idPegawai = (int)($_SESSION['user_id'] ?? 1);
 
 $hariIni   = new DateTimeImmutable('today');
 $tglHariIni = $hariIni->format('Y-m-d');
