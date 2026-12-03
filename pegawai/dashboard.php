@@ -95,11 +95,29 @@ $perTanggal = [];
 foreach ($st->fetchAll() as $r) {
     $perTanggal[substr($r['tanggal'], 0, 10)] = $r;
 }
+// Izin / sakit / cuti yang sudah disetujui dan menyentuh minggu ini
+// (di halaman manager tampil terkunci, tapi tidak punya baris di tabel jadwal)
+$st = $pdo->prepare("
+    SELECT jenis, tanggal_mulai, tanggal_selesai FROM izin_cuti
+    WHERE user_id = ? AND status_approval = 'disetujui'
+      AND tanggal_mulai <= ? AND tanggal_selesai >= ?
+");
+$st->execute([$idPegawai, $minggu->format('Y-m-d'), $senin->format('Y-m-d')]);
+$izinMinggu = $st->fetchAll();
+$izinPada = function ($tgl) use ($izinMinggu) {
+    foreach ($izinMinggu as $iz) {
+        if ($tgl >= substr($iz['tanggal_mulai'], 0, 10) && $tgl <= substr($iz['tanggal_selesai'], 0, 10)) {
+            return $iz['jenis'];
+        }
+    }
+    return null;
+};
+
 $mingguan = [];
 for ($i = 0; $i < 7; $i++) {
     $d = $senin->modify("+$i days");
     $k = $d->format('Y-m-d');
-    $mingguan[] = ['hari' => $HARI[$i], 'tanggal' => $k, 'hariIni' => $k === $tglHariIni, 'jadwal' => $perTanggal[$k] ?? null];
+    $mingguan[] = ['hari' => $HARI[$i], 'tanggal' => $k, 'hariIni' => $k === $tglHariIni, 'jadwal' => $perTanggal[$k] ?? null, 'izin' => $izinPada($k)];
 }
 
 /* ------------------ Turunan untuk tampilan ------------------ */
@@ -120,7 +138,11 @@ $jamSelesai = $shiftHariIni['jam_selesai'] ?? null;
 $libur      = $shiftHariIni && $shiftHariIni['status'] === 'libur';
 
 // Kartu "Shift Hari Ini"
-if ($shiftHariIni && !$libur) {
+if ($izinHariIni && empty($absenHariIni['check_in'])) {
+    $shiftJudul = ucfirst($izinHariIni);
+    $shiftWaktu = 'Pengajuan Anda untuk hari ini sudah disetujui.';
+    $shiftNote  = '';
+} elseif ($shiftHariIni && !$libur) {
     $shiftJudul = nama_shift_lengkap($shiftHariIni['nama_shift']);
     $shiftWaktu = 'Waktu: ' . jam($jamMulai) . ' - ' . jam($jamSelesai);
     if (!$absenHariIni) {
@@ -187,6 +209,7 @@ $st = $pdo->prepare("
 SELECT i.jenis, i.tanggal_mulai as mulai, i.tanggal_selesai as selesai, i.status_approval as status, i.alasan, i.alasan_penolakan as catatan
 FROM izin_cuti i
 WHERE i.user_id = ?
+ORDER BY i.id DESC
 ");
 $st->execute([$idPegawai]);
 $pengajuan = $st->fetchAll();
@@ -301,7 +324,9 @@ include __DIR__ . '/../includes/Header.php';
             <?php foreach ($mingguan as $h): ?>
                 <?php
                 $j = $h['jadwal'];
-                if ($j && $j['status'] === 'libur') {
+                if ($h['izin']) {
+                    $teks = ucfirst($h['izin']) . ' (Disetujui)';
+                } elseif ($j && $j['status'] === 'libur') {
                     $teks = 'Libur (Off)';
                 } elseif ($j) {
                     $teks = $j['nama_shift'] . ' (' . jam($j['jam_mulai']) . ' - ' . jam($j['jam_selesai']) . ')';
