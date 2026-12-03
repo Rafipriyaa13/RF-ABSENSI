@@ -16,7 +16,6 @@ $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rfidUid   = strtoupper(trim($_POST['rfid_uid'] ?? ''));
     $hariIni   = date('Y-m-d');
-    $timestamp = date('Y-m-d H:i:s');
 
     if ($rfidUid === '') {
         $error = 'Silakan tempelkan kartu RFID terlebih dahulu.';
@@ -28,27 +27,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$user) {
             $error = 'Kartu RFID tidak valid.';
         } else {
-            // Join ke jadwal untuk memastikan absensi hari ini
+            // Cari absensi masuk yang masih terbuka, termasuk shift malam yang dimulai kemarin.
             $stmtA = $pdo->prepare("
-                SELECT a.id, a.check_in, a.check_out 
+                SELECT a.id, a.check_in, a.check_out, j.tanggal,
+                       s.jam_mulai, s.jam_selesai
                 FROM absensi a
                 JOIN jadwal j ON a.jadwal_id = j.id
-                WHERE a.user_id = ? AND j.tanggal = ?
+                JOIN shift s ON s.id = j.shift_id
+                WHERE a.user_id = ?
+                  AND (j.tanggal = ? OR (j.tanggal = ? AND s.jam_selesai <= s.jam_mulai))
+                  AND a.check_in IS NOT NULL
+                  AND a.check_out IS NULL
+                ORDER BY a.check_in DESC
+                LIMIT 1
             ");
-            $stmtA->execute([$user['id'], $hariIni]);
+            $stmtA->execute([$user['id'], $hariIni, date('Y-m-d', strtotime('-1 day'))]);
             $absen = $stmtA->fetch();
 
             if (!$absen || !$absen['check_in']) {
-                $error = $user['nama'] . ' belum melakukan Clock In hari ini.';
-            } elseif ($absen['check_out']) {
-                $error = $user['nama'] . ' sudah melakukan Clock Out hari ini.';
+                $error = $user['nama'] . ' belum memiliki Clock In yang bisa diselesaikan.';
             } else {
-                $upd = $pdo->prepare("UPDATE absensi SET check_out = ? WHERE id = ?");
-                $upd->execute([$timestamp, $absen['id']]);
+                $sekarang = new DateTimeImmutable('now');
+                [, $selesaiShift] = jendela_shift($absen['tanggal'], $absen['jam_mulai'], $absen['jam_selesai']);
 
-                set_flash('sukses', 'Clock Out berhasil: ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . date('H:i', strtotime($timestamp)) . ' WIB.');
-                header('Location: /manager/absensi/clock_out.php');
-                exit;
+                if ($sekarang < $selesaiShift) {
+                    $error = $user['nama'] . ' belum bisa Clock Out. Shift berakhir pukul ' . $selesaiShift->format('H:i') . ' WIB.';
+                } else {
+                    $timestamp = $sekarang->format('Y-m-d H:i:s');
+                    $upd = $pdo->prepare("UPDATE absensi SET check_out = ? WHERE id = ? AND check_out IS NULL");
+                    $upd->execute([$timestamp, $absen['id']]);
+
+                    if ($upd->rowCount() !== 1) {
+                        $error = $user['nama'] . ' sudah melakukan Clock Out.';
+                    } else {
+                        set_flash('sukses', 'Clock Out berhasil: ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . date('H:i', strtotime($timestamp)) . ' WIB.');
+                        header('Location: /manager/absensi/clock_out.php');
+                        exit;
+                    }
+                }
             }
         }
     }

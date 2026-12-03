@@ -230,12 +230,7 @@ include __DIR__ . '/../../includes/Header.php';
                             </td>
 
                             <td data-label="Status">
-                                <span class="st st-<?= e($row['status']) ?>"><?= ucfirst(e($row['status'])) ?></span>
-                                <?php if ($row['status'] === 'ditolak' && !empty($row['alasan_penolakan'])): ?>
-                                    <br><small class="muted" style="display:block; margin-top:4px; line-height:1.3;">
-                                        Ket: <?= e($row['alasan_penolakan']) ?>
-                                    </small>
-                                <?php endif; ?>
+                                <span class="st st-<?= e($row['status']) ?>"><?= ucfirst(e($row['status'])) ?></span> 
                             </td>
 
                             <td data-label="Aksi">
