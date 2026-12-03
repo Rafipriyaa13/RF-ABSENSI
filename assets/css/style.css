@@ -3150,10 +3150,18 @@ body.nav-collapsed .main {
 }
 
 .izin .table td[data-label="Status"] {
+    min-width: 130px;
     max-width: 240px;
     white-space: normal;
     overflow-wrap: anywhere;
     word-break: break-word
+}
+
+/* Badge status jangan ikut terpecah per huruf (overflow-wrap diwariskan dari td) */
+.izin .table td[data-label="Status"] .st {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal
 }
 
 @media (max-width: 640px) {
