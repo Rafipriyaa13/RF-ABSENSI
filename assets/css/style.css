@@ -2735,6 +2735,14 @@ body.nav-collapsed .main {
     border: 1px solid var(--line)
 }
 
+.up-pdf[hidden] {
+    display: none
+}
+
+.up-file img[hidden] {
+    display: none
+}
+
 .up-pdf {
     flex: 0 0 48px;
     height: 48px;
@@ -3100,3 +3108,58 @@ body.nav-collapsed .main {
 .mode-switch svg { flex: none; width: 18px; height: 18px; color: var(--muted) }
 .mode-switch b { display: block; font-size: 13px }
 .mode-switch small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--muted) }
+
+
+/* ---------- Teks panjang tanpa spasi: bungkus, jangan menembus card/tabel ---------- */
+/* Pegawai: card status pengajuan */
+.pf-grid > .card,
+.pj-list,
+.pj-item {
+    min-width: 0
+}
+
+.pj-item {
+    overflow-wrap: anywhere;
+    word-break: break-word
+}
+
+.pj-top b {
+    min-width: 0;
+    overflow-wrap: anywhere
+}
+
+.pj-row > span,
+.pj-note > div {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word
+}
+
+.pj-row a {
+    overflow-wrap: anywhere
+}
+
+/* Manager: tabel pengajuan izin / cuti */
+.izin .table td[data-label="Alasan"] {
+    min-width: 180px;
+    max-width: 320px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word
+}
+
+.izin .table td[data-label="Status"] {
+    max-width: 240px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word
+}
+
+@media (max-width: 640px) {
+    .izin .table td[data-label="Alasan"],
+    .izin .table td[data-label="Status"] {
+        min-width: 0;
+        max-width: none
+    }
+}
