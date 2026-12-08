@@ -3,14 +3,14 @@ require_once __DIR__ . '/env_loader.php';
 
 loadEnv(__DIR__ . '/../.env');
 
-$timezone = $_ENV['APP_TIMEZONE'] ?? 'Asia/Jakarta';
+$timezone = envValue('APP_TIMEZONE', 'Asia/Jakarta');
 date_default_timezone_set($timezone);
 
-$host     = $_ENV['DB_HOST'] ?? 'localhost';
-$port     = $_ENV['DB_PORT'] ?? '5432';
-$dbname   = $_ENV['DB_NAME'] ?? '';
-$user     = $_ENV['DB_USER'] ?? '';
-$password = $_ENV['DB_PASS'] ?? '';
+$host     = envValue('DB_HOST', envValue('PGHOST', 'localhost'));
+$port     = envValue('DB_PORT', envValue('PGPORT', '5432'));
+$dbname   = envValue('DB_NAME', envValue('PGDATABASE', ''));
+$user     = envValue('DB_USER', envValue('PGUSER', ''));
+$password = envValue('DB_PASS', envValue('PGPASSWORD', ''));
 
 $dsn = "pgsql:host={$host};port={$port};dbname={$dbname}";
 

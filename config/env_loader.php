@@ -3,7 +3,8 @@
 if (!function_exists('loadEnv')) {
     function loadEnv(string $path): void {
         if (!is_readable($path)) {
-            throw new RuntimeException("File .env tidak ditemukan atau tidak bisa dibaca: {$path}");
+            // Hosted services inject environment variables instead of deploying .env.
+            return;
         }
 
         $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -37,12 +38,26 @@ if (!function_exists('loadEnv')) {
                 default            => $value,
             };
 
-            if (!array_key_exists($name, $_ENV)) {
+            // Keep values supplied by the host; use .env only as a local fallback.
+            if (getenv($name) === false && !array_key_exists($name, $_ENV)) {
                 $_ENV[$name] = $parsedValue;
                 if (is_string($value)) {
                     putenv("{$name}={$value}");
                 }
             }
         }
+    }
+
+    function envValue(string $name, mixed $default = null): mixed {
+        if (array_key_exists($name, $_ENV)) {
+            return $_ENV[$name];
+        }
+
+        $value = getenv($name);
+        if ($value !== false) {
+            return $value;
+        }
+
+        return $_SERVER[$name] ?? $default;
     }
 }
