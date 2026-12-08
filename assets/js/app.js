@@ -2,52 +2,57 @@
 (function () {
     'use strict';
 
-    const sidebar      = document.getElementById('sidebar');
-    const overlay      = document.getElementById('overlay');
-    const menuToggle   = document.getElementById('menuToggle');
-    const sidebarClose = document.getElementById('sidebarClose');
-    const refreshBtn   = document.getElementById('refreshBtn');
-    const statusBadge  = document.getElementById('statusBadge');
-    const DESKTOP_MIN  = 992;
+    const body        = document.body;
+    const mobile      = window.matchMedia('(max-width: 900px)');   // sama dengan breakpoint di style.css
+    const refreshBtn  = document.getElementById('refreshBtn');
+    const statusBadge = document.getElementById('statusBadge');
 
-    // ----- Sidebar (mobile / tablet) -----
-    function openSidebar() {
-        sidebar.classList.add('open');
-        overlay.classList.add('show');
-        menuToggle.setAttribute('aria-expanded', 'true');
-        document.body.style.overflow = 'hidden';
+    // ----- Sidebar -----
+    // Mobile / tablet : sidebar meluncur masuk (body.nav-open)
+    // Desktop         : sidebar dilipat       (body.nav-collapsed)
+    const PEMICU = '[data-nav-toggle], #menuToggle, #sidebarClose';
+
+    function sedangBuka() {
+        return mobile.matches ? body.classList.contains('nav-open') : !body.classList.contains('nav-collapsed');
     }
 
-    function closeSidebar() {
-        if (!sidebar || !overlay || !menuToggle) return;   // halaman tanpa sidebar (login, register)
-        sidebar.classList.remove('open');
-        overlay.classList.remove('show');
-        menuToggle.setAttribute('aria-expanded', 'false');
-        document.body.style.overflow = '';
+    function setBuka(buka) {
+        if (mobile.matches) {
+            body.classList.toggle('nav-open', buka);
+            body.style.overflow = buka ? 'hidden' : '';
+        } else {
+            body.classList.toggle('nav-collapsed', !buka);
+        }
+        document.querySelectorAll('#menuToggle, [data-nav-toggle][aria-expanded]')
+            .forEach((el) => el.setAttribute('aria-expanded', String(buka)));
     }
 
-    menuToggle?.addEventListener('click', () =>
-        sidebar.classList.contains('open') ? closeSidebar() : openSidebar()
-    );
-    sidebarClose?.addEventListener('click', closeSidebar);
-    overlay?.addEventListener('click', closeSidebar);
+    // Satu pendengar di fase capture supaya tidak bentrok dengan penangan lain pada tombol yang sama
+    document.addEventListener('click', (e) => {
+        const pemicu = e.target.closest(PEMICU);
+        if (!pemicu) return;
+        e.preventDefault();
+        e.stopPropagation();
 
-    // Tutup dengan tombol Esc
+        // overlay dan tombol "x" selalu menutup; tombol menu (garis tiga) membuka / menutup
+        const hanyaTutup = pemicu.classList.contains('overlay')
+            || pemicu.classList.contains('nav-close')
+            || pemicu.id === 'sidebarClose';
+        setBuka(hanyaTutup ? false : !sedangBuka());
+    }, true);
+
+    // Tutup dengan tombol Esc (mobile)
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeSidebar();
+        if (e.key === 'Escape' && mobile.matches) setBuka(false);
     });
 
-    // Tutup otomatis saat layar dibesarkan ke desktop
-    window.addEventListener('resize', () => {
-        if (window.innerWidth >= DESKTOP_MIN) closeSidebar();
-    });
-
-    // Tutup setelah klik menu (mobile)
-    sidebar?.querySelectorAll('.nav-link').forEach((link) =>
-        link.addEventListener('click', () => {
-            if (window.innerWidth < DESKTOP_MIN) closeSidebar();
-        })
-    );
+    // Bersihkan keadaan terbuka saat layar berubah ukuran (mis. HP diputar)
+    const bersihkan = () => {
+        body.classList.remove('nav-open');
+        body.style.overflow = '';
+    };
+    if (mobile.addEventListener) mobile.addEventListener('change', bersihkan);
+    else if (mobile.addListener) mobile.addListener(bersihkan);
 
     // ----- Tombol refresh -----
     refreshBtn?.addEventListener('click', () => {

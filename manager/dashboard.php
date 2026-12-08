@@ -66,8 +66,10 @@ foreach ($raw_shift as $row) {
     // Kelompokkan berdasarkan ID Shift
     $sid = $row['shift_id'];
     if (!isset($shiftHariIni[$sid])) {
+        // jangan menambah kata "Shift" lagi bila nama shift di database sudah diawali "Shift"
+        $namaShift = stripos($row['nama_shift'], 'shift') === 0 ? $row['nama_shift'] : 'Shift ' . $row['nama_shift'];
         $shiftHariIni[$sid] = [
-            'judul'   => 'Shift ' . $row['nama_shift'] . ' (' . $row['jam'] . ')',
+            'judul'   => $namaShift . ' (' . $row['jam'] . ')',
             'pegawai' => []
         ];
     }
@@ -199,7 +201,7 @@ include __DIR__ . '/../includes/Header.php';
                     <span class="todo-count todo-<?= e($t['warna']) ?>"><?= (int) $t['jumlah'] ?></span>
                     <div class="todo-text">
                         <strong><?= e($t['judul']) ?></strong>
-                        <small><?= e($t['detail']) ?></small>
+                        <small title="<?= e($t['detail']) ?>"><?= e($t['detail']) ?></small>
                     </div>
                     <a href="<?= e($t['link']) ?>" class="todo-link"><?= e($t['tombol']) ?> &rarr;</a>
                 </li>
@@ -222,8 +224,10 @@ include __DIR__ . '/../includes/Header.php';
                     <?php foreach ($aktivitas as $a): ?>
                         <tr>
                             <td data-label="Nama">
-                                <span class="strong"><?= e($a['nama']) ?></span><br>
-                                <small class="muted-text"><?= e($a['jabatan']) ?></small>
+                                <div>
+                                    <span class="strong"><?= e($a['nama']) ?></span><br>
+                                    <small class="muted-text"><?= e($a['jabatan']) ?></small>
+                                </div>
                             </td>
                             <td data-label="Jam"><?= e($a['jam']) ?></td>
                             <td data-label="Status">

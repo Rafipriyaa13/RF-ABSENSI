@@ -508,6 +508,11 @@ body.nav-collapsed .main {
         color: var(--muted);
         text-align: left
     }
+
+    .table.cards td > div {
+        min-width: 0;
+        text-align: right
+    }
 }
 
 /* assets/css/form.css - dipakai halaman form (tambah/edit pegawai, dst.) */
@@ -1858,10 +1863,12 @@ body.nav-collapsed .main {
 /* ---------- Dashboard manager (manager/dashboard.php) ---------- */
 .dash-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));   /* minmax(0, ...) agar isi panjang tidak melebarkan kolom */
     gap: 20px;
     align-items: start
 }
+
+.dash-grid > * { min-width: 0 }
 
 .muted-text {
     color: var(--muted);
@@ -1926,9 +1933,12 @@ body.nav-collapsed .main {
 .todo-text small {
     color: var(--muted);
     font-size: 12px;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;       
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap
+    overflow-wrap: anywhere
 }
 
 .todo-link {
