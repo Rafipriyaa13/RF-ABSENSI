@@ -21,6 +21,81 @@ $alasan         = trim($_POST['alasan'] ?? '');
 
 $namaFileSimpan = null;
 
+// Pengecekan untuk pengajuan tidak boleh duplikat ditanggal sama
+$st = $pdo->prepare("
+    SELECT 1
+    FROM izin_cuti
+    WHERE user_id = ?
+      AND status_approval IN ('menunggu', 'disetujui')
+      AND tanggal_mulai <= ?
+      AND tanggal_selesai >= ?
+    LIMIT 1
+");
+$st->execute([$idPegawai, $tanggalSelesai, $tanggalMulai]);
+
+if ($st->fetchColumn()) {
+    $_SESSION['old_izin'] = $_POST;
+    set_flash('danger', 'Tanggal tersebut sudah memiliki pengajuan aktif.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+}
+
+// Pengecekan apakah kuota cuti mencukupi
+$mulaiTahunIni = date('Y-01-01');
+$mulaiTahunDepan = (date('Y') + 1) . '-01-01';
+$st = $pdo->prepare("
+    SELECT COUNT(DISTINCT j.tanggal)
+    FROM jadwal j
+    JOIN izin_cuti i
+      ON i.user_id = j.user_id
+     AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+    WHERE j.user_id = ?
+      AND i.jenis = 'cuti'
+      AND i.status_approval IN ('menunggu', 'disetujui')
+      AND j.status = 'terjadwal'
+      AND j.shift_id IS NOT NULL
+      AND j.tanggal >= ?
+      AND j.tanggal < ?
+");
+$st->execute([$idPegawai,$mulaiTahunIni,$mulaiTahunDepan]);
+$jumlahCuti = $st->fetchColumn() ?: 0;
+
+$st = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM jadwal
+    WHERE user_id = ?
+      AND tanggal BETWEEN ? AND ?
+      AND status = 'terjadwal'
+      AND shift_id IS NOT NULL
+");
+$st->execute([$idPegawai, $tanggalMulai, $tanggalSelesai]);
+$hariDiminta = (int) $st->fetchColumn();
+
+$tahunMulai =(int) date('Y', strtotime($tanggalMulai));
+$tahunSelesai = (int) date('Y', strtotime($tanggalSelesai));
+$tahunIni = (int) date('Y');
+
+if ($jenis === 'cuti') {
+    if ($tahunMulai !== $tahunIni || $tahunSelesai !== $tahunIni) {
+        $_SESSION['old_izin'] = $_POST;
+        set_flash('danger', 'Cuti hanya dapat diajukan untuk tahun ini.');
+        header('Location: ' . $_SERVER['HTTP_REFERER']);
+        exit;
+    }
+    if ($hariDiminta === 0) {
+    $_SESSION['old_izin'] = $_POST;
+    set_flash('danger', 'Tidak ada jadwal masuk pada tanggal cuti yang dipilih.');
+    header('Location: ' . $_SERVER['HTTP_REFERER']);
+    exit;
+    }
+    if ($jumlahCuti + $hariDiminta > 12) {
+        $_SESSION['old_izin'] = $_POST;
+        set_flash('danger', 'Sisa kuota cuti tidak mencukupi.');
+        header('Location: ' . $_SERVER['HTTP_REFERER']);
+        exit;
+    }
+}
+
 // Cek apakah ada file yang diupload
 if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] !== UPLOAD_ERR_NO_FILE) {
     $file = $_FILES['lampiran'];

@@ -35,6 +35,29 @@ $st = $pdo->prepare("
 $st->execute([$idPegawai]);
 $pengajuan = $st->fetchAll() ?: [];
 
+$mulaiTahunIni = date('Y-01-01');
+$mulaiTahunDepan = (date('Y') + 1) . '-01-01';
+
+$st = $pdo->prepare("
+   SELECT COUNT(DISTINCT j.tanggal)
+    FROM jadwal j
+    JOIN izin_cuti i
+      ON i.user_id = j.user_id
+     AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+    WHERE j.user_id = ?
+      AND i.jenis = 'cuti'
+      AND i.status_approval IN ('menunggu', 'disetujui')
+      AND j.status = 'terjadwal'
+      AND j.shift_id IS NOT NULL
+      AND j.tanggal >= ?
+      AND j.tanggal < ?
+");
+$st->execute([$idPegawai, $mulaiTahunIni, $mulaiTahunDepan]);
+$jumlahCuti = $st->fetchColumn() ?: 0;
+
+$kuotaCuti = 12;
+$sisaCuti = $kuotaCuti - $jumlahCuti;
+
 $flash = get_flash();
 $old   = $_SESSION['old_izin'] ?? null;
 unset($_SESSION['old_izin']);
@@ -79,6 +102,7 @@ include __DIR__ . '/../../includes/Header.php';
     <!-- Kolom 1: Formulir pengajuan izin / cuti -->
     <article class="card dcard">
         <h2>Formulir Pengajuan Izin / Cuti</h2>
+        <p>Sisa cuti anda: <?= htmlspecialchars((string) $sisaCuti)?></p>
         <form method="post" action="/pegawai/izin_cuti/simpan.php" class="pf-form" id="pf-form" enctype="multipart/form-data">
             <div class="field">
                 <label for="jenis">Tipe Pengajuan</label>
