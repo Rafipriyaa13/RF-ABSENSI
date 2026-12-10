@@ -3,7 +3,9 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
+require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('pegawai');
+kedaluwarsakan_permintaan_tukar_shift($pdo);
 
 date_default_timezone_set('Asia/Jakarta');
 
@@ -124,12 +126,16 @@ try {
 
     // 5. Validasi aturan bisnis di atas baris yang sudah terkunci
     $stUser = $pdo->prepare("
-        SELECT id, role, status, kontrak_selesai
+        SELECT id, role, status, kontrak_selesai, jabatan
         FROM users
         WHERE id = :rekan_id
     ");
     $stUser->execute(['rekan_id' => $rekanId]);
     $rekanRow = $stUser->fetch(PDO::FETCH_ASSOC);
+
+    $stSaya = $pdo->prepare("SELECT jabatan FROM users WHERE id = :id");
+    $stSaya->execute(['id' => $idPegawai]);
+    $jabatanSaya = $stSaya->fetchColumn();
 
     if (!$rekanRow || $rekanRow['role'] !== 'pegawai' || $rekanRow['status'] !== 'aktif') {
         $errors[] = 'Rekan kerja tidak valid atau berstatus nonaktif.';
@@ -139,6 +145,18 @@ try {
     ) {
         $errors[] = 'Masa kontrak rekan kerja berakhir sebelum tanggal shift tersebut.';
     }
+
+    if (
+        $rekanRow
+        && (
+            trim((string) $jabatanSaya) === ''
+            || trim((string) ($rekanRow['jabatan'] ?? '')) === ''
+            || $jabatanSaya !== $rekanRow['jabatan']
+        )
+    ) {
+        $errors[] = 'Tukar shift hanya dapat diajukan dengan rekan yang memiliki jabatan sama.';
+    }
+
 
     $sayaTerjadwal  = ($jadwalSaya['status'] === 'terjadwal' && $jadwalSaya['shift_id'] !== null);
     $rekanTerjadwal = ($jadwalRekan['status'] === 'terjadwal' && $jadwalRekan['shift_id'] !== null);

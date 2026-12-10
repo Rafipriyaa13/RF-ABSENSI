@@ -3,7 +3,9 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
+require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('manager');   // aktifkan setelah login selesai
+kedaluwarsakan_permintaan_tukar_shift($pdo);
 
 date_default_timezone_set('Asia/Jakarta');
 $pdo->exec("SET TIME ZONE 'Asia/Jakarta'");
@@ -79,7 +81,9 @@ try {
 
     if (!$ts || $ts['status'] !== 'menunggu_manager') {
         $pdo->rollBack();
-        $_SESSION['flash_errors'] = ['Permintaan tukar shift sudah diproses atau belum disetujui rekan.'];
+        $_SESSION['flash_errors'] = ($ts && $ts['status'] === 'kedaluwarsa')
+            ? ['Permintaan tukar shift sudah kedaluwarsa karena tanggal shift telah tiba.']
+            : ['Permintaan tukar shift sudah diproses atau belum disetujui rekan.'];
         header('Location: ' . $redirectUrl);
         exit;
     }
@@ -127,7 +131,7 @@ try {
 
             // Pastikan kedua pegawai masih berstatus aktif dan masa kontraknya berlaku
             $stUsers = $pdo->prepare("
-                SELECT id, role, status, kontrak_selesai
+                SELECT id, role, status, kontrak_selesai, jabatan
                 FROM users
                 WHERE id IN (:u1, :u2)
             ");
@@ -150,6 +154,19 @@ try {
                 || ($uRekan['kontrak_selesai'] !== null && $jadwalPemohon['tanggal'] > $uRekan['kontrak_selesai'])
             ) {
                 $errors[] = 'Masa kontrak salah satu pegawai berakhir sebelum tanggal shift. Silakan tolak permintaan ini.';
+            }
+
+            if ($uPemohon && $uRekan) {
+                $jabatanPemohon = trim((string) ($uPemohon['jabatan'] ?? ''));
+                $jabatanRekan = trim((string) ($uRekan['jabatan'] ?? ''));
+
+                if (
+                    $jabatanPemohon === ''
+                    || $jabatanRekan === ''
+                    || $jabatanPemohon !== $jabatanRekan
+                ) {
+                    $errors[] = 'Jabatan kedua pegawai berbeda. Pertukaran shift tidak dapat disetujui.';
+                }
             }
 
             $pemohonTerjadwal = ($jadwalPemohon['status'] === 'terjadwal' && $jadwalPemohon['shift_id'] !== null);

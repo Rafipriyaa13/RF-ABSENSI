@@ -4,7 +4,9 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
+require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('manager');   // aktifkan setelah login selesai
+kedaluwarsakan_permintaan_tukar_shift($pdo);
 
 date_default_timezone_set('Asia/Jakarta');
 $pdo->exec("SET TIME ZONE 'Asia/Jakarta'");
@@ -55,6 +57,7 @@ $hitung = [
     'menunggu_rekan'   => 0,
     'disetujui'        => 0,
     'ditolak'          => 0,
+    'kedaluwarsa'      => 0,
     'semua'            => 0,
 ];
 
@@ -72,6 +75,8 @@ foreach ($stStat->fetchAll(PDO::FETCH_ASSOC) as $sRow) {
         $hitung['disetujui'] += $jml;
     } elseif ($stVal === 'ditolak_rekan' || $stVal === 'ditolak_manager') {
         $hitung['ditolak'] += $jml;
+    } elseif ($stVal === 'kedaluwarsa') {
+        $hitung['kedaluwarsa'] += $jml;
     }
 }
 
@@ -104,7 +109,12 @@ $st = $pdo->query("
         jr.status       AS jr_status,
         jr.shift_id     AS jr_shift_id,
         sr.nama_shift   AS jr_nama_shift,
-        to_char(sr.jam_mulai, 'HH24:MI') || ' - ' || to_char(sr.jam_selesai, 'HH24:MI') AS jr_jam
+        to_char(sr.jam_mulai, 'HH24:MI') || ' - ' || to_char(sr.jam_selesai, 'HH24:MI') AS jr_jam,
+        CASE WHEN EXISTS (
+            SELECT 1
+            FROM absensi a
+            WHERE a.jadwal_id IN (jp.id, jr.id)
+        ) THEN 1 ELSE 0 END AS ada_absensi
     FROM tukar_shift ts
     JOIN users up      ON up.id = ts.pemohon_id
     JOIN users ur      ON ur.id = ts.rekan_id
@@ -135,9 +145,21 @@ foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
     if ($status === 'menunggu_manager') {
         $jabPemohon = trim((string) ($row['pemohon_jabatan'] ?? ''));
         $jabRekan   = trim((string) ($row['rekan_jabatan'] ?? ''));
-        if ($jabPemohon !== '' && $jabRekan !== '' && strcasecmp($jabPemohon, $jabRekan) !== 0) {
-            $peringatan[] = "Jabatan berbeda: {$jabPemohon} dan {$jabRekan}.";
+
+        if (
+            $jabPemohon === ''
+            || $jabRekan === ''
+            || $jabPemohon !== $jabRekan
+        ) {
+            $peringatan[] = 'Jabatan kedua pegawai berbeda atau belum diatur.';
+            $bisaSetuju = false;
         }
+
+        if ((int) $row['ada_absensi'] === 1) {
+            $peringatan[] = 'Salah satu jadwal sudah memiliki catatan absensi sehingga tidak dapat ditukar.';
+            $bisaSetuju = false;
+        }
+        
         if ($row['jp_tanggal'] < $besokStr || $row['jr_tanggal'] < $besokStr) {
             $peringatan[] = 'Tanggal shift sudah hari ini atau terlewat (melewati batas H-1).';
             $bisaSetuju   = false;
@@ -208,6 +230,7 @@ $statusLabel = [
     'disetujui'        => ['Disetujui',         'disetujui'],
     'ditolak_rekan'    => ['Ditolak rekan',     'ditolak'],
     'ditolak_manager'  => ['Ditolak manager',   'ditolak'],
+    'kedaluwarsa'      => ['Kedaluwarsa',       'ditolak'],
 ];
 
 $tabAktif = $_GET['tab'] ?? 'menunggu_manager';
@@ -269,6 +292,9 @@ include __DIR__ . '/../../includes/Header.php';
         </button>
         <button type="button" data-status="ditolak" class="<?= $tabAktif === 'ditolak' ? 'active' : '' ?>">
             Ditolak <span class="count"><?= $hitung['ditolak'] ?></span>
+        </button>
+        <button type="button" data-status="kedaluwarsa" class="<?= $tabAktif === 'kedaluwarsa' ? 'active' : '' ?>">
+            Kedaluwarsa <span class="count"><?= $hitung['kedaluwarsa'] ?></span>
         </button>
         <button type="button" data-status="semua" class="<?= $tabAktif === 'semua' ? 'active' : '' ?>">
             Semua <span class="count"><?= $hitung['semua'] ?></span>
@@ -347,13 +373,11 @@ include __DIR__ . '/../../includes/Header.php';
                                             <!-- TODO: CSRF — tambahkan input hidden token CSRF di sini -->
                                             <button type="submit" class="btn-aksi setuju">Setujui</button>
                                         </form>
-                                    <?php else: ?>
-                                        <button type="button" class="btn-aksi setuju" disabled
-                                                title="Tidak dapat disetujui karena syarat jadwal/pegawai tidak lagi terpenuhi">Setujui</button>
                                     <?php endif; ?>
                                     <button type="button" class="btn-aksi tolak mt-btn-tolak"
                                             data-id="<?= $p['id'] ?>"
-                                            data-info="<?= e($p['info']) ?>">Tolak</button>
+                                            data-info="<?= e($p['info']) ?>"
+                                            data-catatan="<?= e(implode(' ', $p['peringatan'])) ?>">Tolak</button>
                                 </div>
                             <?php else: ?>
                                 <span class="muted">&mdash;</span>
@@ -468,7 +492,7 @@ include __DIR__ . '/../../includes/Header.php';
         btn.addEventListener('click', function () {
             dId.value         = btn.dataset.id;
             dInfo.textContent = btn.dataset.info || '';
-            dAlasan.value     = '';
+            dAlasan.value     = btn.dataset.catatan || '';
             dErr.hidden       = true;
             dlg.showModal();
             dAlasan.focus();

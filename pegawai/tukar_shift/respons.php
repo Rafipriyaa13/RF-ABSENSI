@@ -3,7 +3,9 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
+require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('pegawai');
+kedaluwarsakan_permintaan_tukar_shift($pdo);
 date_default_timezone_set('Asia/Jakarta');
 
 $redirectUrl = '/pegawai/tukar_shift/ajukan.php';
@@ -71,7 +73,9 @@ try {
 
     if (!$ts || (int) $ts['rekan_id'] !== $idPegawai || $ts['status'] !== 'menunggu_rekan') {
         $pdo->rollBack();
-        $_SESSION['flash_errors'] = ['Permintaan tukar shift sudah diproses atau bukan untukmu.'];
+        $_SESSION['flash_errors'] = ($ts && (int) $ts['rekan_id'] === $idPegawai && $ts['status'] === 'kedaluwarsa')
+            ? ['Permintaan tukar shift sudah kedaluwarsa karena tanggal shift telah tiba.']
+            : ['Permintaan tukar shift sudah diproses atau bukan untukmu.'];
         header('Location: ' . $redirectUrl);
         exit;
     }

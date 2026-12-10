@@ -97,14 +97,15 @@ CREATE TABLE tukar_shift (
     rekan_id          INT NOT NULL REFERENCES users(id),
     jadwal_pemohon    INT NOT NULL REFERENCES jadwal(id),
     jadwal_rekan      INT NOT NULL REFERENCES jadwal(id),
-    status            VARCHAR(20) NOT NULL DEFAULT 'menunggu_rekan'
-                      CHECK (status IN ('menunggu_rekan', 'menunggu_manager', 'disetujui', 'ditolak_rekan', 'ditolak_manager')),
+    status            VARCHAR(20) NOT NULL DEFAULT 'menunggu_rekan',
     catatan_penolakan TEXT,
     alasan            TEXT NOT NULL
                       CHECK (char_length(btrim(alasan)) BETWEEN 1 AND 300),
     waktu_dibuat      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     waktu_diputuskan  TIMESTAMP,
     diputuskan_oleh   INT REFERENCES users(id),
+    CONSTRAINT chk_tukar_shift_status
+        CHECK (status IN ('menunggu_rekan', 'menunggu_manager', 'disetujui', 'ditolak_rekan', 'ditolak_manager', 'kedaluwarsa')),
     CONSTRAINT chk_pemohon_rekan_berbeda CHECK (pemohon_id <> rekan_id),
     CONSTRAINT chk_jadwal_berbeda CHECK (jadwal_pemohon <> jadwal_rekan),
     CONSTRAINT chk_catatan_tolak

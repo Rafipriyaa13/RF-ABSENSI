@@ -4,7 +4,9 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';   // aktifkan setelah login selesai
+require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('pegawai');
+kedaluwarsakan_permintaan_tukar_shift($pdo);
 date_default_timezone_set('Asia/Jakarta');
 
 $idPegawai = (int)($_SESSION['user_id'] ?? -1);
@@ -54,6 +56,15 @@ $stJadwal->execute([
 $jadwalSaya = array_map('format_jadwal', $stJadwal->fetchAll(PDO::FETCH_ASSOC));
 
 // 2. Daftar rekan kerja & jadwal mereka yang valid untuk ditukar
+
+$stJabatan = $pdo->prepare("
+    SELECT
+        jabatan
+    FROM users WHERE id = ?
+");
+$stJabatan->execute([$idPegawai]);
+$jabatanSaya = $stJabatan->fetchColumn();
+
 $stRekan = $pdo->prepare("
     SELECT
         u.id   AS user_id,
@@ -69,6 +80,7 @@ $stRekan = $pdo->prepare("
     WHERE u.role = 'pegawai'
       AND u.status = 'aktif'
       AND u.id <> :uid_rekan
+      AND u.jabatan = :jabatanSaya
       AND (u.kontrak_selesai IS NULL OR u.kontrak_selesai >= jr.tanggal)
       AND jr.status = 'terjadwal'
       AND jr.tanggal BETWEEN :mulai AND :batas
@@ -95,6 +107,7 @@ $stRekan = $pdo->prepare("
     ORDER BY u.nama ASC, u.id ASC, jr.tanggal ASC
 ");
 $stRekan->execute([
+    'jabatanSaya' => $jabatanSaya,
     'uid_rekan' => $idPegawai,
     'uid_saya'  => $idPegawai,
     'mulai'     => $mulaiTanggal,
@@ -216,6 +229,7 @@ $statusMeta = [
     'disetujui'        => ['Disetujui',        'ok',   ['done', 'done', 'done']],
     'ditolak_rekan'    => ['Ditolak rekan',    'bad',  ['done', 'fail', 'todo']],
     'ditolak_manager'  => ['Ditolak manager',  'bad',  ['done', 'done', 'fail']],
+    'kedaluwarsa'      => ['Kedaluwarsa',      'bad',  []],
 ];
 $namaLangkah = ['Diajukan', 'Setuju rekan', 'Setuju manager'];
 $panahSvg    = '<svg class="ts-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/></svg>';
@@ -406,11 +420,13 @@ include __DIR__ . '/../../includes/Header.php';
                             </div>
                             <?= $renderSwapBox($p['shift_saya'], $p['shift_rekan'], $p['rekan']) ?>
                             <p class="ts-alasan">Alasan: <?= e($p['alasan']) ?></p>
-                            <ol class="ts-steps">
-                                <?php foreach ($namaLangkah as $i => $namaStep): ?>
-                                    <li class="<?= e($stepClasses[$i]) ?>"><i></i><span><?= e($namaStep) ?></span></li>
-                                <?php endforeach; ?>
-                            </ol>
+                            <?php if ($p['status'] !== 'kedaluwarsa'): ?>
+                                <ol class="ts-steps">
+                                    <?php foreach ($namaLangkah as $i => $namaStep): ?>
+                                        <li class="<?= e($stepClasses[$i]) ?>"><i></i><span><?= e($namaStep) ?></span></li>
+                                    <?php endforeach; ?>
+                                </ol>
+                            <?php endif; ?>
                             <?php if (!empty($p['catatan'])): ?>
                                 <div class="ts-note ts-note-<?= $p['status'] === 'disetujui' ? 'ok' : 'bad' ?>">
                                     <?= e($p['catatan']) ?>
@@ -439,7 +455,9 @@ include __DIR__ . '/../../includes/Header.php';
     var preview       = document.getElementById('ts-preview');
 
     if (selSaya && selRekan && selShiftRekan) {
-        var semuaOpsiRekan = Array.from(selShiftRekan.querySelectorAll('option[value!=""]'));
+        var semuaOpsiRekan = Array.from(selShiftRekan.options).filter(function (opt) {
+            return opt.value !== '';
+        });
 
         function perbaruiPratinjau() {
             if (!preview) return;
@@ -460,22 +478,25 @@ include __DIR__ . '/../../includes/Header.php';
         }
 
         function filterOpsiRekan() {
-            var rekanId    = selRekan.value;
-            var optSaya    = selSaya.options[selSaya.selectedIndex];
-            var tglSaya    = optSaya && optSaya.value ? optSaya.dataset.tanggal : '';
-            var nilaiLama  = selShiftRekan.value;
-            var masihCocok = false;
+            var rekanId = selRekan.value;
+            var optSaya = selSaya.options[selSaya.selectedIndex];
+            var tglSaya = optSaya && optSaya.value ? optSaya.dataset.tanggal : '';
+            var nilaiLama = selShiftRekan.value;
 
-            semuaOpsiRekan.forEach(function (opt) {
-                var cocokRekan = !rekanId || opt.dataset.rekan === rekanId;
-                var cocokTgl   = !tglSaya || opt.dataset.tanggal === tglSaya;
-                var tampil     = cocokRekan && cocokTgl;
-                opt.hidden     = !tampil;
-                opt.disabled   = !tampil;
-                if (tampil && opt.value === nilaiLama) masihCocok = true;
+            var cocok = semuaOpsiRekan.filter(function (opt) {
+                return (!rekanId || opt.dataset.rekan === rekanId)
+                    && (!tglSaya || opt.dataset.tanggal === tglSaya);
             });
 
-            if (!masihCocok) selShiftRekan.value = '';
+            selShiftRekan.replaceChildren(
+                selShiftRekan.options[0].cloneNode(true),
+                ...cocok.map(function (opt) { return opt.cloneNode(true); })
+            );
+
+            if (cocok.some(function (opt) { return opt.value === nilaiLama; })) {
+                selShiftRekan.value = nilaiLama;
+            }
+
             perbaruiPratinjau();
         }
 
