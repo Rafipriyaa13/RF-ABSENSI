@@ -9,17 +9,47 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$idPegawai = (int)($_SESSION['user_id'] ?? -1);
+$idPegawai = (int) ($_SESSION['user_id'] ?? -1);
 if ($idPegawai <= 0) {
     header('Location: /auth/login.php');
     exit;
 }
-$jenis          = $_POST['jenis'] ?? '';
-$tanggalMulai   = $_POST['tanggal_mulai'] ?? '';
+$jenis = $_POST['jenis'] ?? '';
+$tanggalMulai = $_POST['tanggal_mulai'] ?? '';
 $tanggalSelesai = $_POST['tanggal_selesai'] ?? '';
-$alasan         = trim($_POST['alasan'] ?? '');
+$alasan = trim($_POST['alasan'] ?? '');
 
 $namaFileSimpan = null;
+
+// Validasi input tanggal dan jenis
+if (!is_string($jenis) || !in_array($jenis, ['izin', 'sakit', 'cuti'], true)) {
+    $_SESSION['old_izin'] = $_POST;
+    set_flash('danger', 'Jenis pengajuan tidak valid.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+}
+
+if (!is_string($tanggalMulai) || !is_string($tanggalSelesai)) {
+    $_SESSION['old_izin'] = $_POST;
+    set_flash('danger', 'Tanggal pengajuan tidak valid.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+}
+
+$mulai = DateTimeImmutable::createFromFormat('!Y-m-d', $tanggalMulai);
+$selesai = DateTimeImmutable::createFromFormat('!Y-m-d', $tanggalSelesai);
+
+if (
+    !$mulai || !$selesai
+    || $mulai->format('Y-m-d') !== $tanggalMulai
+    || $selesai->format('Y-m-d') !== $tanggalSelesai
+    || $selesai < $mulai
+) {
+    $_SESSION['old_izin'] = $_POST;
+    set_flash('danger', 'Tanggal tidak valid atau tanggal selesai sebelum tanggal mulai.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+}
 
 // Pengecekan untuk pengajuan tidak boleh duplikat ditanggal sama
 $st = $pdo->prepare("
@@ -57,7 +87,7 @@ $st = $pdo->prepare("
       AND j.tanggal >= ?
       AND j.tanggal < ?
 ");
-$st->execute([$idPegawai,$mulaiTahunIni,$mulaiTahunDepan]);
+$st->execute([$idPegawai, $mulaiTahunIni, $mulaiTahunDepan]);
 $jumlahCuti = $st->fetchColumn() ?: 0;
 
 $st = $pdo->prepare("
@@ -71,11 +101,19 @@ $st = $pdo->prepare("
 $st->execute([$idPegawai, $tanggalMulai, $tanggalSelesai]);
 $hariDiminta = (int) $st->fetchColumn();
 
-$tahunMulai =(int) date('Y', strtotime($tanggalMulai));
+$tahunMulai = (int) date('Y', strtotime($tanggalMulai));
 $tahunSelesai = (int) date('Y', strtotime($tanggalSelesai));
 $tahunIni = (int) date('Y');
 
 if ($jenis === 'cuti') {
+    $batasH7 = (new DateTimeImmutable('today'))->modify('+7 days')->format('Y-m-d');
+    if ($tanggalMulai < $batasH7) {
+        $_SESSION['old_izin'] = $_POST;
+        set_flash('danger', 'Cuti harus diajukan minimal 7 hari sebelumnya.');
+        header('Location: /pegawai/izin_cuti/ajukan.php');
+        exit;
+    }
+
     if ($tahunMulai !== $tahunIni || $tahunSelesai !== $tahunIni) {
         $_SESSION['old_izin'] = $_POST;
         set_flash('danger', 'Cuti hanya dapat diajukan untuk tahun ini.');
@@ -83,10 +121,10 @@ if ($jenis === 'cuti') {
         exit;
     }
     if ($hariDiminta === 0) {
-    $_SESSION['old_izin'] = $_POST;
-    set_flash('danger', 'Tidak ada jadwal masuk pada tanggal cuti yang dipilih.');
-    header('Location: ' . $_SERVER['HTTP_REFERER']);
-    exit;
+        $_SESSION['old_izin'] = $_POST;
+        set_flash('danger', 'Tidak ada jadwal masuk pada tanggal cuti yang dipilih.');
+        header('Location: ' . $_SERVER['HTTP_REFERER']);
+        exit;
     }
     if ($jumlahCuti + $hariDiminta > 12) {
         $_SESSION['old_izin'] = $_POST;
@@ -118,11 +156,11 @@ if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] !== UPLOAD_ERR_NO
     }
 
     // 3. Validasi tipe MIME asli file (lebih aman daripada cek ekstensi saja)
-    $finfo    = new finfo(FILEINFO_MIME_TYPE);
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mimeAsli = $finfo->file($file['tmp_name']);
-    $allowed  = [
-        'image/jpeg'      => 'jpg',
-        'image/png'       => 'png',
+    $allowed = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
         'application/pdf' => 'pdf'
     ];
 
@@ -140,9 +178,9 @@ if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] !== UPLOAD_ERR_NO
     }
 
     // 5. Buat nama file unik agar tidak saling menimpa
-    $ekstensi       = $allowed[$mimeAsli];
+    $ekstensi = $allowed[$mimeAsli];
     $namaFileSimpan = 'izin_' . $idPegawai . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ekstensi;
-    $tujuan         = $folderUpload . $namaFileSimpan;
+    $tujuan = $folderUpload . $namaFileSimpan;
 
     if (!move_uploaded_file($file['tmp_name'], $tujuan)) {
         $_SESSION['old_izin'] = $_POST;
