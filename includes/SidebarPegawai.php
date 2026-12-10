@@ -8,6 +8,10 @@ $menu = [
 ];
 // $namaLogin bisa diisi oleh halaman; jika tidak, ambil dari session.
 $namaLogin = $namaLogin ?? ($_SESSION['nama'] ?? 'Pegawai');
+
+if (($_SESSION['role'] ?? '') === 'manager') {
+    unset($menu['tukar']);
+}
 ?>
 <aside class="sidebar" id="sidebar">
     <div class="brand">
