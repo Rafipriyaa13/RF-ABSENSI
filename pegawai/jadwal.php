@@ -51,13 +51,38 @@ foreach ($st->fetchAll() as $r) {
     $perTanggal[substr($r['tanggal'], 0, 10)] = $r;
 }
 
+// Izin/cuti yang sudah disetujui mengungguli tampilan shift pada tanggal tersebut.
+$st = $pdo->prepare("
+    SELECT jenis, tanggal_mulai, tanggal_selesai
+    FROM izin_cuti
+    WHERE user_id = ?
+      AND status_approval = 'disetujui'
+      AND tanggal_mulai <= ?
+      AND tanggal_selesai >= ?
+");
+$st->execute([$idPegawai, $minggu->format('Y-m-d'), $senin->format('Y-m-d')]);
+$izinPerTanggal = [];
+foreach ($st->fetchAll() as $r) {
+    $mulai   = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string) $r['tanggal_mulai'], 0, 10));
+    $selesai = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string) $r['tanggal_selesai'], 0, 10));
+    if (!$mulai || !$selesai) continue;
+
+    $awal  = $mulai < $senin ? $senin : $mulai;
+    $akhir = $selesai > $minggu ? $minggu : $selesai;
+    for ($d = $awal; $d <= $akhir; $d = $d->modify('+1 day')) {
+        $izinPerTanggal[$d->format('Y-m-d')] = $r['jenis'];
+    }
+}
+
 $hari = [];
 for ($i = 0; $i < 7; $i++) {
     $d = $senin->modify("+$i days");
     $k = $d->format('Y-m-d');
     $j = $perTanggal[$k] ?? null;
 
-    if ($j && $j['status'] === 'libur') {
+    if (isset($izinPerTanggal[$k])) {
+        $jenis = $izinPerTanggal[$k];
+    } elseif ($j && $j['status'] === 'libur') {
         $jenis = 'libur';
     } elseif ($j && $j['jam_mulai']) {
         $jenis = 'kerja';
@@ -111,6 +136,9 @@ include __DIR__ . '/../includes/Header.php';
                     <span class="shift">LIBUR (Off)</span>
                     <span class="waktu">-</span>
                     <span class="tag">Istirahat Mingguan</span>
+                <?php elseif (in_array($h['jenis'], ['izin', 'sakit', 'cuti'], true)): ?>
+                    <span class="shift"><?= e(ucfirst($h['jenis'])) ?> disetujui</span>
+                    <span class="waktu">-</span>
                 <?php else: ?>
                     <span class="shift">Belum dijadwalkan</span>
                     <span class="waktu">-</span>
