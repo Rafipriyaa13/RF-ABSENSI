@@ -102,7 +102,11 @@ include __DIR__ . '/../../includes/Header.php';
     <!-- Kolom 1: Formulir pengajuan izin / cuti -->
     <article class="card dcard">
         <h2>Formulir Pengajuan Izin / Cuti</h2>
-        <p>Sisa cuti anda: <?= htmlspecialchars((string) $sisaCuti)?></p>
+        <div class="pf-quota<?= $sisaCuti <= 0 ? ' habis' : '' ?>">
+            <?= $svg('cal') ?>
+            <span>Sisa cuti tahun ini</span>
+            <b><?= max(0, (int) $sisaCuti) ?> <small>/ <?= (int) $kuotaCuti ?> hari</small></b>
+        </div>
         <form method="post" action="/pegawai/izin_cuti/simpan.php" class="pf-form" id="pf-form" enctype="multipart/form-data">
             <div class="field">
                 <label for="jenis">Tipe Pengajuan</label>

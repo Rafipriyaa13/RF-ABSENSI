@@ -3270,3 +3270,46 @@ body.nav-collapsed .main {
     background: #fee2e2;
     color: #b91c1c
 }
+
+/* ---------- Sisa cuti (pegawai/izin_cuti/ajukan.php) ---------- */
+.pf-quota {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 16px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--head, #f3f4f6);
+    font-size: 13px;
+    color: var(--muted, #6b7280)
+}
+
+.pf-quota .pj-ico {
+    width: 18px;
+    height: 18px;
+    flex: none
+}
+
+.pf-quota b {
+    margin-left: auto;
+    font-size: 15px;
+    color: var(--ink, #111827);
+    font-variant-numeric: tabular-nums
+}
+
+.pf-quota b small {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted, #6b7280)
+}
+
+.pf-quota.habis {
+    background: #fee2e2;
+    border-color: #fca5a5;
+    color: #991b1b
+}
+
+.pf-quota.habis b {
+    color: #b91c1c
+}
