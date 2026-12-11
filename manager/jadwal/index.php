@@ -419,6 +419,12 @@ include __DIR__ . '/../../includes/Header.php'; ?>
             <div class="jd-week">
                 <a class="icon-btn" href="index.php?minggu=<?= $senin->modify('-7 days')->format('Y-m-d') ?>" aria-label="Minggu sebelumnya">&#9664;&#xFE0E;</a>
                 <strong>Minggu <?= e(rentang_minggu($senin)) ?></strong>
+                <span class="jd-pick">
+                    <button type="button" class="icon-btn" id="jd-pick-btn" aria-label="Pilih minggu dari kalender" title="Pilih minggu dari kalender">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                    </button>
+                    <input type="date" id="jd-pick" value="<?= e($senin->format('Y-m-d')) ?>" tabindex="-1" aria-hidden="true">
+                </span>
                 <a class="icon-btn" href="index.php?minggu=<?= $senin->modify('+7 days')->format('Y-m-d') ?>" aria-label="Minggu berikutnya">&#9654;&#xFE0E;</a>
                 <?php if ($senin->format('Y-m-d') !== $mingguIni): ?>
                     <a class="btn-ghost" href="index.php">Minggu ini</a>
@@ -632,6 +638,15 @@ include __DIR__ . '/../../includes/Header.php'; ?>
         msgEl.textContent = terisi
             ? 'Jadwal minggu lalu disalin (' + terisi + ' sel). Periksa, lalu klik Simpan.'
             : 'Minggu lalu belum ada jadwal yang bisa disalin.';
+    });
+
+    // Pilih minggu dari kalender (tanggal apa pun -> otomatis ke Senin minggu itu)
+    var pick = document.getElementById('jd-pick');
+    document.getElementById('jd-pick-btn').addEventListener('click', function () {
+        if (typeof pick.showPicker === 'function') { pick.showPicker(); } else { pick.focus(); pick.click(); }
+    });
+    pick.addEventListener('change', function () {
+        if (pick.value) window.location.href = 'index.php?minggu=' + encodeURIComponent(pick.value);
     });
 
     form.addEventListener('submit', function () { submitting = true; });

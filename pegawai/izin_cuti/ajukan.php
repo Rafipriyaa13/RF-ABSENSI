@@ -245,6 +245,7 @@ include __DIR__ . '/../../includes/Header.php';
     function tampilGalat(teks) {
         galat.textContent = teks;
         galat.hidden = !teks;
+        drop.classList.toggle('error', !!teks);
     }
     function kosongkan() {
         file.value = '';
