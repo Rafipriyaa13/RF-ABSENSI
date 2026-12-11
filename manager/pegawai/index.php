@@ -118,22 +118,22 @@ include __DIR__ . '/../../includes/Header.php';
                 <?php foreach ($karyawan as $k):
                     $hampirHabis = $k['kontrak_selesai'] && strtotime($k['kontrak_selesai']) <= strtotime('+30 days');
                 ?>
-                    <tr>
-                        <td data-label="ID" class="strong"><?= e($k['kode_pegawai'] ?? '-') ?></td>
-                        <td data-label="Nama"><?= e($k['nama']) ?></td>
-                        <td data-label="Jabatan"><?= e($k['jabatan'] ?? '-') ?></td>
-                        <td data-label="Kehadiran">
+                    <tr class="kar-row">
+                        <td data-label="ID" class="strong c-id"><?= e($k['kode_pegawai'] ?? '-') ?></td>
+                        <td data-label="Nama" class="c-nama"><?= e($k['nama']) ?></td>
+                        <td data-label="Jabatan" class="c-jabatan"><?= e($k['jabatan'] ?? '-') ?></td>
+                        <td data-label="Kehadiran" class="c-hadir">
                             <span class="badge <?= str_replace(' ', '-', strtolower($k['kehadiran'])) ?>"><?= e($k['kehadiran']) ?></span>
                         </td>
-                        <td data-label="Kontrak" class="<?= $hampirHabis ? 'warn' : '' ?>"><?= e(tgl_indo($k['kontrak_selesai'])) ?></td>
-                        <td>
+                        <td data-label="Kontrak" class="c-kontrak <?= $hampirHabis ? 'warn' : '' ?>"><?= e(tgl_indo($k['kontrak_selesai'])) ?></td>
+                        <td class="c-aksi">
                             <a href="/manager/pegawai/edit.php?id=<?= e($k['id']) ?>" class="btn-edit">Edit</a>
                             <a href="/manager/pegawai/hapus.php?id=<?= e($k['id']) ?>" class="btn-delete" onclick="return confirm('Apakah Anda yakin ingin menghapus pegawai ini?')">Hapus</a>
                         </td>
                     </tr>
                 <?php endforeach; ?>
                 <?php if (!$karyawan): ?>
-                    <tr><td colspan="5" class="empty">Belum ada pegawai. Klik Tambah Data untuk mulai.</td></tr>
+                    <tr><td colspan="6" class="empty">Belum ada pegawai. Klik Tambah Data untuk mulai.</td></tr>
                 <?php endif; ?>
             </tbody>
         </table>

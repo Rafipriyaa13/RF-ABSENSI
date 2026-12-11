@@ -3313,3 +3313,219 @@ body.nav-collapsed .main {
 .pf-quota.habis b {
     color: #b91c1c
 }
+
+/* =====================================================================
+   MOBILE FIX - Kepegawaian (manager/pegawai) & Tukar Shift (manager)
+   Letakkan paling bawah style.css supaya menimpa aturan sebelumnya
+   ===================================================================== */
+[hidden] { display: none !important }
+
+@media (max-width:640px) {
+
+    /* ---------- 1. Kepegawaian: satu karyawan = satu kartu ---------- */
+    .table.cards tr.kar-row {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        grid-template-areas:
+            "nama    nama     hadir"
+            "id      jabatan  jabatan"
+            "kontrak kontrak  kontrak"
+            "aksi    aksi     aksi";
+        align-items: center;
+        column-gap: 8px;
+        row-gap: 4px;
+        padding: 14px 16px
+    }
+
+    .table.cards tr.kar-row td {
+        display: block;
+        padding: 0;
+        text-align: left
+    }
+
+    .table.cards tr.kar-row td::before { display: none }
+
+    .kar-row .c-nama    { grid-area: nama; font-size: 16px; font-weight: 600; line-height: 1.3 }
+    .kar-row .c-hadir   { grid-area: hadir; justify-self: end }
+    .kar-row .c-id      { grid-area: id; font-size: 12.5px; color: var(--muted); font-weight: 500 }
+    .kar-row .c-jabatan { grid-area: jabatan; font-size: 12.5px; color: var(--muted) }
+    .kar-row .c-jabatan::before {
+        content: "\00b7";
+        display: inline;
+        margin-right: 8px
+    }
+
+    /* Kontrak: label kecil kiri, tanggal kanan, dalam kotak abu-abu */
+    .table.cards tr.kar-row td.c-kontrak {
+        grid-area: kontrak;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 8px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--head);
+        font-size: 13px;
+        font-weight: 500
+    }
+
+    .table.cards tr.kar-row td.c-kontrak::before {
+        display: inline;
+        font-weight: 400
+    }
+
+    .table.cards tr.kar-row td.c-kontrak.warn { background: #fef2f2 }
+
+    /* Tombol Edit / Hapus: 2 kolom sama lebar */
+    .table.cards tr.kar-row td.c-aksi {
+        grid-area: aksi;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 10px
+    }
+
+    .c-aksi .btn-edit,
+    .c-aksi .btn-delete {
+        justify-content: center;
+        padding: 10px 14px
+    }
+
+    /* ---------- 2. Tukar Shift manager: satu permintaan = satu kartu ---------- */
+    /* Selector sengaja dibuat spesifik supaya menimpa .table.cards td / td > div bawaan */
+    .mt-table.cards tr.mt-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "status   status"
+            "pemohon  rekan"
+            "shift    shift"
+            "alasan   alasan"
+            "aksi     aksi";
+        gap: 14px 16px;
+        padding: 18px 16px
+    }
+
+    .mt-table.cards tr.mt-row td {
+        display: block;
+        min-width: 0;
+        max-width: none;
+        padding: 0;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere
+    }
+
+    .mt-table.cards tr.mt-row td > div { text-align: left }
+
+    /* label kecil di atas isi */
+    .mt-table.cards tr.mt-row td::before {
+        display: block;
+        margin-bottom: 5px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: .05em;
+        text-transform: uppercase;
+        color: var(--muted)
+    }
+
+    .mt-table.cards tr.mt-row td[data-label="Status"]  { grid-area: status }
+    .mt-table.cards tr.mt-row td[data-label="Pemohon"] { grid-area: pemohon }
+    .mt-table.cards tr.mt-row td[data-label="Rekan"]   { grid-area: rekan }
+    .mt-table.cards tr.mt-row td[data-label="Pertukaran Shift"] { grid-area: shift }
+    .mt-table.cards tr.mt-row td[data-label="Alasan"]  { grid-area: alasan }
+    .mt-table.cards tr.mt-row td[data-label="Aksi"]    { grid-area: aksi }
+
+    /* Status & Aksi tidak perlu label */
+    .mt-table.cards tr.mt-row td[data-label="Status"]::before,
+    .mt-table.cards tr.mt-row td[data-label="Aksi"]::before { display: none }
+
+    .mt-table.cards tr.mt-row td[data-label="Status"] .st { font-size: 12.5px; padding: 5px 12px }
+
+    /* Pemohon / Rekan */
+    .mt-table.cards tr.mt-row td[data-label="Pemohon"] strong,
+    .mt-table.cards tr.mt-row td[data-label="Rekan"] strong {
+        display: block;
+        font-size: 15px;
+        line-height: 1.3
+    }
+
+    .mt-table.cards tr.mt-row td[data-label="Pemohon"] .muted,
+    .mt-table.cards tr.mt-row td[data-label="Rekan"] .muted { margin-top: 2px }
+
+    /* Kotak pertukaran shift */
+    .mt-table.cards tr.mt-row td[data-label="Pertukaran Shift"] {
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--head)
+    }
+
+    .mt-table.cards tr.mt-row td[data-label="Pertukaran Shift"]::before { margin-bottom: 10px }
+
+    .mt-table.cards tr.mt-row .mt-shift {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin: 0;
+        text-align: left
+    }
+
+    .mt-table.cards tr.mt-row .mt-shift + .mt-shift {
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px dashed #cbd5e1
+    }
+
+    /* ikon tukar di tengah garis pemisah */
+    .mt-table.cards tr.mt-row .mt-shift + .mt-shift::before {
+        content: "\21C5";
+        position: absolute;
+        top: -11px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 22px;
+        height: 22px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: #fff;
+        font-size: 12px;
+        line-height: 1;
+        color: var(--muted)
+    }
+
+    .mt-table.cards tr.mt-row .mt-shift-who { font-size: 12px; color: var(--muted) }
+    .mt-table.cards tr.mt-row .mt-shift-val { font-size: 14.5px; font-weight: 600; line-height: 1.35 }
+    .mt-table.cards tr.mt-row .mt-shift-val small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 400 }
+
+    .mt-table.cards tr.mt-row .mt-warn { margin-top: 12px }
+
+    /* Alasan */
+    .mt-table.cards tr.mt-row td[data-label="Alasan"] { font-size: 14px; line-height: 1.5 }
+    .mt-table.cards tr.mt-row td[data-label="Alasan"] .mt-note { margin-top: 6px }
+    .mt-table.cards tr.mt-row td[data-label="Alasan"] .muted { margin-top: 8px; font-size: 12px }
+
+    /* Aksi: sembunyikan kalau isinya cuma "—" */
+    .mt-table.cards tr.mt-row td[data-label="Aksi"]:not(:has(.aksi)) { display: none }
+
+    .mt-table.cards tr.mt-row .aksi { display: flex; gap: 10px; width: 100% }
+    .mt-table.cards tr.mt-row .aksi form { flex: 1; margin: 0 }
+    .mt-table.cards tr.mt-row .aksi .btn-aksi {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        flex: 1;
+        height: 44px;
+        padding: 0 14px;
+        font-size: 14px;
+        line-height: 1
+    }
+
+    /* baris kosong */
+    .mt-table.cards tr.mt-empty { display: block; padding: 0 }
+    .mt-table.cards tr.mt-empty td { display: block; padding: 32px 16px; text-align: center }
+}
