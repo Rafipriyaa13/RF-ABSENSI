@@ -95,11 +95,60 @@ function ambil_cuti(PDO $pdo, DateTimeImmutable $senin): array
     return $hasil;
 }
 
+// Jadwal yang sudah memiliki absensi â†’ [id_pegawai => ['YYYY-MM-DD' => true]]
+function ambil_absensi(PDO $pdo, DateTimeImmutable $senin): array
+{
+    $st = $pdo->prepare("
+        SELECT j.user_id, j.tanggal
+        FROM jadwal j
+        JOIN absensi a ON a.jadwal_id = j.id
+        WHERE j.tanggal BETWEEN ? AND ?
+        GROUP BY j.user_id, j.tanggal
+    ");
+    $st->execute([$senin->format('Y-m-d'), $senin->modify('+6 days')->format('Y-m-d')]);
+
+    $hasil = [];
+    foreach ($st->fetchAll() as $r) {
+        $hasil[(int) $r['user_id']][substr((string) $r['tanggal'], 0, 10)] = true;
+    }
+
+    return $hasil;
+}
+
+// Jadwal yang sedang terlibat dalam permintaan tukar aktif minggu ini.
+function ambil_tukar_aktif(PDO $pdo, DateTimeImmutable $senin): array
+{
+    $st = $pdo->prepare("
+        SELECT aktif.user_id, aktif.tanggal
+        FROM (
+            SELECT j.user_id, j.tanggal, ts.status
+            FROM tukar_shift ts
+            JOIN jadwal j ON j.id = ts.jadwal_pemohon
+            UNION ALL
+            SELECT j.user_id, j.tanggal, ts.status
+            FROM tukar_shift ts
+            JOIN jadwal j ON j.id = ts.jadwal_rekan
+        ) aktif
+        WHERE aktif.status IN ('menunggu_rekan', 'menunggu_manager')
+          AND aktif.tanggal BETWEEN ? AND ?
+          AND aktif.tanggal > CURRENT_DATE
+    ");
+    $st->execute([$senin->format('Y-m-d'), $senin->modify('+6 days')->format('Y-m-d')]);
+
+    $hasil = [];
+    foreach ($st->fetchAll() as $r) {
+        $hasil[(int)$r['user_id']][substr((string)$r['tanggal'], 0, 10)] = true;
+    }
+
+    return $hasil;
+}
+
 /* ===================== PROSES SIMPAN (POST) =====================
  * Form: aksi=simpan, minggu=Y-m-d, jadwal[ID_PEGAWAI][HARI_0_6] = id_shift | 'libur' | ''
  * ('' = belum dijadwalkan → baris jadwal dihapus)
  * ================================================================ */
 $errors = [];
+$hariIni = (new DateTimeImmutable('today'))->format('Y-m-d');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan') {
     $mingguPost = senin_dari($_POST['minggu'] ?? null);
@@ -113,14 +162,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
     // 2) Data pembanding dari database (jangan percaya kiriman form)
     $idPegawai = array_map('intval', $pdo->query("SELECT id FROM users WHERE status = 'aktif'")->fetchAll(PDO::FETCH_COLUMN));
     $idShift   = array_map('intval', $pdo->query("SELECT id FROM shift")->fetchAll(PDO::FETCH_COLUMN));
+    $namaShiftPost = $pdo->query("SELECT id, nama_shift FROM shift ORDER BY id")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $jabatanPost = $pdo->query("SELECT id, jabatan FROM users WHERE status = 'aktif'")->fetchAll(PDO::FETCH_KEY_PAIR);
     $cutiPost  = ambil_cuti($pdo, $mingguPost);
+    $absensiPost = ambil_absensi($pdo, $mingguPost);
+    $tukarAktifPost = ambil_tukar_aktif($pdo, $mingguPost);
 
     // 3) Periksa tiap sel
     $simpan = [];   // [user_id, shift_id|null, tanggal, status]
     $hapus  = [];   // [user_id, tanggal]
 
     if (!$errors) {
-        $kiriman = $_POST['jadwal'] ?? null;
+        $kiriman = $_POST['jadwal'] ?? [];
         if (!is_array($kiriman)) {
             $errors[] = 'Data jadwal tidak valid.';
         } else {
@@ -134,6 +187,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
                         break 2;
                     }
                     $tgl = $mingguPost->modify('+' . (int)$h . ' days')->format('Y-m-d');
+                    if ($tgl < $hariIni) {
+                        $errors[] = 'Jadwal pada tanggal yang sudah lewat tidak bisa diubah.';
+                        break 2;
+                    }
+                    if (isset($absensiPost[$pid][$tgl])) {
+                        $errors[] = 'Jadwal yang sudah memiliki catatan absensi tidak bisa diubah.';
+                        break 2;
+                    }
+                    if (isset($tukarAktifPost[$pid][$tgl])) {
+                        $errors[] = 'Jadwal sedang diajukan untuk tukar shift, jadi tidak bisa diubah.';
+                        break 2;
+                    }
                     if (isset($cutiPost[$pid][$tgl])) continue;   // sel cuti tidak disentuh
 
                     $nilai = trim($nilai);
@@ -149,6 +214,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
                     }
                 }
             }
+        }
+    }
+
+    // 3b) Pastikan komposisi minimum terpenuhi pada setiap shift yang belum lewat.
+    // Jadwal yang sudah memiliki absensi dan cuti disetujui tetap dihitung sesuai kondisi aktual.
+    if (!$errors) {
+        $proyeksi = ambil_jadwal($pdo, $mingguPost);
+        foreach ($simpan as [$pid, $sid, $tgl, $status]) {
+            $hari = (int)$mingguPost->diff(new DateTimeImmutable($tgl))->days;
+            $proyeksi[$pid][$hari] = $status === 'libur' ? 'libur' : (string)$sid;
+        }
+        foreach ($hapus as [$pid, $tgl]) {
+            $hari = (int)$mingguPost->diff(new DateTimeImmutable($tgl))->days;
+            unset($proyeksi[$pid][$hari]);
+        }
+
+        $minimum = ['crew' => 1, 'cashier' => 1, 'kitchen staff' => 2];
+        $kurang = [];
+        $hariIniDate = new DateTimeImmutable('today');
+        foreach ($namaShiftPost as $shiftId => $namaShift) {
+            for ($hari = 0; $hari < 7; $hari++) {
+                $tanggal = $mingguPost->modify("+$hari days");
+                if ($tanggal < $hariIniDate) continue;
+                $jumlah = array_fill_keys(array_keys($minimum), 0);
+                foreach ($jabatanPost as $pid => $jabatan) {
+                    $posisi = strtolower(trim((string)$jabatan));
+                    if ($posisi === 'kitchen') $posisi = 'kitchen staff';
+                    $nilai = $proyeksi[(int)$pid][$hari] ?? '';
+                    if (isset($jumlah[$posisi]) && $nilai === (string)$shiftId && !isset($cutiPost[(int)$pid][$tanggal->format('Y-m-d')])) {
+                        $jumlah[$posisi]++;
+                    }
+                }
+                foreach ($minimum as $posisi => $butuh) {
+                    if ($jumlah[$posisi] < $butuh) {
+                        $nama = $namaShift ?: ('Shift ' . $shiftId);
+                        $kurang[] = $nama . ' ' . $tanggal->format('d/m') . ': ' . ucfirst($posisi) . ' kurang ' . ($butuh - $jumlah[$posisi]);
+                    }
+                }
+            }
+        }
+        if ($kurang) {
+            $errors[] = 'Komposisi minimum belum terpenuhi: ' . implode('; ', $kurang) . '.';
         }
     }
 
@@ -221,23 +328,40 @@ $KETERANGAN_SHIFT = [
 $jadwal = ambil_jadwal($pdo, $senin);
 $prev   = ambil_jadwal($pdo, $senin->modify('-7 days'));
 $cuti   = ambil_cuti($pdo, $senin);
+$absensi = ambil_absensi($pdo, $senin);
+$tukarAktif = ambil_tukar_aktif($pdo, $senin);
 
 $flash = get_flash();
 
 /* ---- Turunan untuk tampilan ---- */
 $kodeShift = array_map('strval', array_column($shift, 'id'));
 $kodeValid = array_merge($kodeShift, ['libur']);
-$hariIni   = date('Y-m-d');
+$namaShiftById = [];
+foreach ($shift as $s) {
+    $namaShiftById[(string) $s['id']] = $s['nama'];
+}
+$jabatanList = array_values(array_unique(array_column($karyawan, 'jabatan_grup')));
+$indeksJabatan = array_flip($jabatanList);
+$minimumRingkasan = ['crew' => 1, 'cashier' => 1, 'kitchen staff' => 2];
+$posisiRingkasan = [];
+foreach ($jabatanList as $pos => $namaJabatan) {
+    $kunciJabatan = strtolower(trim($namaJabatan));
+    if ($kunciJabatan === 'kitchen') $kunciJabatan = 'kitchen staff';
+    if (isset($minimumRingkasan[$kunciJabatan])) {
+        $posisiRingkasan[$pos] = [$namaJabatan, $kunciJabatan];
+    }
+}
 $mingguIni = senin_dari(null)->format('Y-m-d');
 
-// Ringkasan awal: jumlah orang per shift per hari
+// Ringkasan awal: jumlah orang per jabatan, shift, dan hari
 $ring = [];
 foreach ($karyawan as $p) {
     for ($i = 0; $i < 7; $i++) {
         $v   = $jadwal[$p['id']][$i] ?? '';
         $tgl = $senin->modify("+$i days")->format('Y-m-d');
         if ($v !== '' && in_array($v, $kodeShift, true) && !isset($cuti[$p['id']][$tgl])) {
-            $ring[$i][$v] = ($ring[$i][$v] ?? 0) + 1;
+            $pos = $indeksJabatan[$p['jabatan_grup']];
+            $ring[$i][$v][$pos] = ($ring[$i][$v][$pos] ?? 0) + 1;
         }
     }
 }
@@ -278,7 +402,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
             </article>
         <?php endforeach; ?>
     </div>
-    <p class="jd-legend"><b>Libur</b> = hari tidak masuk. <b>Cuti</b> (berikon gembok) berasal dari izin/cuti yang sudah disetujui dan tidak bisa diubah di sini.</p>
+    <p class="jd-legend"><b>Libur</b> = hari tidak masuk. <b>Cuti</b> (berikon gembok) berasal dari izin/cuti yang sudah disetujui. Jadwal lampau dan jadwal yang sudah memiliki absensi hanya bisa dilihat.</p>
 </section>
 
 <!-- ============ Penjadwalan Mingguan ============ -->
@@ -343,13 +467,46 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                                             <?= e($labelCuti) ?>
                                         </span>
                                     </td>
+                                <?php elseif (isset($tukarAktif[$p['id']][$tgl])):
+                                    $val = $jadwal[$p['id']][$i] ?? '';
+                                    if ($val === 'libur') {
+                                        $labelJadwal = 'Libur';
+                                    } elseif (isset($namaShiftById[$val])) {
+                                        $labelJadwal = 'Shift ' . $namaShiftById[$val];
+                                    } else {
+                                        $labelJadwal = 'Belum dijadwalkan';
+                                    }
+                                    $shiftRingkas = in_array($val, $kodeShift, true) ? $val : ''; ?>
+                                    <td>
+                                        <span class="lock jd-fixed jd-swap-lock" data-hari="<?= $i ?>" data-shift="<?= e($shiftRingkas) ?>" data-pos="<?= (int) $indeksJabatan[$p['jabatan_grup']] ?>" title="Permintaan tukar shift masih menunggu, jadwal tidak bisa diubah">
+                                            <span class="swap-icon" aria-hidden="true">⇄</span><?= e($labelJadwal) ?>
+                                        </span>
+                                    </td>
+                                <?php elseif ($tgl < $hariIni || isset($absensi[$p['id']][$tgl])):
+                                    $val = $jadwal[$p['id']][$i] ?? '';
+                                    if ($val === 'libur') {
+                                        $labelJadwal = 'Libur';
+                                    } elseif (isset($namaShiftById[$val])) {
+                                        $labelJadwal = 'Shift ' . $namaShiftById[$val];
+                                    } else {
+                                        $labelJadwal = 'Belum dijadwalkan';
+                                    }
+                                    $alasanKunci = $tgl < $hariIni
+                                        ? 'Tanggal sudah lewat, jadwal tidak bisa diubah'
+                                        : 'Jadwal sudah memiliki catatan absensi, tidak bisa diubah';
+                                    $shiftRingkas = in_array($val, $kodeShift, true) ? $val : ''; ?>
+                                    <td>
+                                        <span class="lock jd-fixed" data-hari="<?= $i ?>" data-shift="<?= e($shiftRingkas) ?>" data-pos="<?= (int) $indeksJabatan[$p['jabatan_grup']] ?>" title="<?= e($alasanKunci) ?>">
+                                            <?= e($labelJadwal) ?>
+                                        </span>
+                                    </td>
                                 <?php else:
                                     $val = $jadwal[$p['id']][$i] ?? '';
                                     if (!in_array($val, $kodeValid, true)) $val = ''; ?>
                                     <td>
                                         <select class="cell s-<?= e($val === '' ? 'kosong' : $val) ?>"
                                                 name="jadwal[<?= (int)$p['id'] ?>][<?= $i ?>]"
-                                                data-pid="<?= (int)$p['id'] ?>" data-hari="<?= $i ?>" data-orig="<?= e($val) ?>"
+                                                data-pid="<?= (int)$p['id'] ?>" data-hari="<?= $i ?>" data-pos="<?= (int) $indeksJabatan[$p['jabatan_grup']] ?>" data-orig="<?= e($val) ?>"
                                                 aria-label="Shift <?= e($p['nama']) ?>, <?= HARI[$i] ?>">
                                             <option value="">—</option>
                                             <?php foreach ($shift as $s): ?>
@@ -372,8 +529,25 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                             <td>
                                 <div class="sum">
                                     <?php foreach ($shift as $s):
-                                        $n = $ring[$i][(string)$s['id']] ?? 0; ?>
-                                        <div class="s-<?= e($s['id']) ?><?= $n === 0 ? ' zero' : '' ?>"><i></i><?= e($s['nama']) ?> <b data-sum="<?= $i ?>|<?= e($s['id']) ?>"><?= $n ?></b></div>
+                                        $shiftId = (string) $s['id'];
+                                        $countsByJabatan = $ring[$i][$shiftId] ?? [];
+                                        $totalShift = 0;
+                                        foreach ($posisiRingkasan as $pos => $_) {
+                                            $totalShift += $countsByJabatan[$pos] ?? 0;
+                                        } ?>
+                                        <div class="sum-shift">
+                                            <div class="sum-shift-head s-<?= e($s['id']) ?><?= $totalShift === 0 ? ' zero' : '' ?>">
+                                                <i></i><?= e($s['nama']) ?> <b data-sum-total="<?= $i ?>|<?= e($shiftId) ?>"><?= $totalShift ?></b>
+                                            </div>
+                                            <?php foreach ($posisiRingkasan as $pos => [$namaJabatan, $kunciJabatan]):
+                                                $jumlahJabatan = $countsByJabatan[$pos] ?? 0;
+                                                $minimumRole = $minimumRingkasan[$kunciJabatan]; ?>
+                                                <div class="sum-role<?= $jumlahJabatan < $minimumRole ? ' below-min' : '' ?><?= $jumlahJabatan === 0 ? ' zero' : '' ?>" title="Minimum <?= $minimumRole ?> orang">
+                                                    <span><?= e($namaJabatan) ?></span>
+                                                    <b data-min="<?= $minimumRole ?>" data-sum-role="<?= $i ?>|<?= e($shiftId) ?>|<?= $pos ?>"><?= $jumlahJabatan ?></b>
+                                                </div>
+                                            <?php endforeach; ?>
+                                        </div>
                                     <?php endforeach; ?>
                                 </div>
                             </td>
@@ -404,15 +578,32 @@ include __DIR__ . '/../../includes/Header.php'; ?>
     // Hitung ulang ringkasan per hari
     function ringkas() {
         var total = {};
-        selects.forEach(function (s) {
-            if (!s.value) return;
-            var k = s.dataset.hari + '|' + s.value;
+        var perJabatan = {};
+
+        function tambah(hari, shift, jabatan) {
+            if (!shift || shift === 'libur') return;
+            var k = hari + '|' + shift;
+            var kp = k + '|' + jabatan;
             total[k] = (total[k] || 0) + 1;
+            perJabatan[kp] = (perJabatan[kp] || 0) + 1;
+        }
+
+        selects.forEach(function (s) {
+            tambah(s.dataset.hari, s.value, s.dataset.pos);
         });
-        [].forEach.call(form.querySelectorAll('[data-sum]'), function (b) {
-            var n = total[b.dataset.sum] || 0;
+        form.querySelectorAll('.jd-fixed[data-shift]').forEach(function (cell) {
+            tambah(cell.dataset.hari, cell.dataset.shift, cell.dataset.pos);
+        });
+        form.querySelectorAll('[data-sum-total]').forEach(function (b) {
+            var n = total[b.dataset.sumTotal] || 0;
             b.textContent = n;
             b.parentNode.classList.toggle('zero', n === 0);
+        });
+        form.querySelectorAll('[data-sum-role]').forEach(function (b) {
+            var n = perJabatan[b.dataset.sumRole] || 0;
+            b.textContent = n;
+            b.parentNode.classList.toggle('zero', n === 0);
+            b.parentNode.classList.toggle('below-min', n < Number(b.dataset.min));
         });
     }
 
