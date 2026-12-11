@@ -220,15 +220,15 @@ include __DIR__ . '/../../includes/Header.php';
             <tbody>
                 <?php if (count($rekap) > 0): ?>
                     <?php foreach ($rekap as $r): ?>
-                        <tr>
-                            <td data-label="Kode" class="strong"><?= e($r['kode']) ?></td>
-                            <td data-label="Nama"><?= e($r['nama']) ?></td>
-                            <td data-label="Jabatan"><?= e($r['jabatan']) ?></td>
-                            <td data-label="Hadir" class="num"><?= $r['hadir'] ?></td>
-                            <td data-label="Terlambat" class="num"><?= $r['terlambat'] ?></td>
-                            <td data-label="Izin/Cuti" class="num"><?= $r['izin'] ?></td>
-                            <td data-label="Alfa" class="num <?= $r['alfa'] > 0 ? 'warn' : '' ?>"><?= $r['alfa'] ?></td>
-                            <td data-label="Kehadiran">
+                        <tr class="rk-row">
+                            <td data-label="Kode" class="strong c-kode"><?= e($r['kode']) ?></td>
+                            <td data-label="Nama" class="c-nama"><?= e($r['nama']) ?></td>
+                            <td data-label="Jabatan" class="c-jabatan"><?= e($r['jabatan']) ?></td>
+                            <td data-label="Hadir" class="num c-hadir"><?= $r['hadir'] ?></td>
+                            <td data-label="Terlambat" class="num c-telat"><?= $r['terlambat'] ?></td>
+                            <td data-label="Izin/Cuti" class="num c-izin"><?= $r['izin'] ?></td>
+                            <td data-label="Alfa" class="num c-alfa <?= $r['alfa'] > 0 ? 'warn' : '' ?>"><?= $r['alfa'] ?></td>
+                            <td data-label="Kehadiran" class="c-bar">
                                 <div class="bar-wrap">
                                     <div class="bar">
                                         <span class="bar-<?= $r['level'] ?>" style="width:<?= $r['persen'] ?>%"></span>

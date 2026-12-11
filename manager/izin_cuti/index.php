@@ -198,7 +198,7 @@ include __DIR__ . '/../../includes/Header.php';
                         $tgl_selesai = new DateTime($row['selesai']);
                         $durasi = $tgl_mulai->diff($tgl_selesai)->days + 1;
                         ?>
-                        <tr>
+                        <tr class="iz-row">
                             <td data-label="Pegawai">
                                 <span class="strong"><?= e($row['nama']) ?></span><br>
                                 <small class="muted"><?= e($row['kode']) ?> · <?= e($row['jabatan']) ?></small>

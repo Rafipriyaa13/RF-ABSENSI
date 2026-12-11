@@ -142,17 +142,14 @@ include __DIR__ . '/../../includes/Header.php';
                 <?php if (count($absensi) > 0): ?>
 
                     <?php foreach ($absensi as $row): ?>
-                        <tr>
-                            <td>
-                                <?= date('d/m/y', strtotime($row['tanggal'])) ?>
-                            </td>
-                            <td><?= e($row['kode']) ?></td>
-                            <td><?= e($row['nama']) ?></td>
-                            <td><?= e($row['jabatan']) ?></td>
-                            <td><?= e($row['shift']) ?></td>
-                            <td><?= e($row['jam_masuk']) ?></td>
-
-                            <td>
+                        <tr class="abs-row">
+                            <td data-label="Tanggal" class="c-tgl"><?= date('d/m/y', strtotime($row['tanggal'])) ?></td>
+                            <td data-label="Kode" class="c-kode"><?= e($row['kode']) ?></td>
+                            <td data-label="Nama" class="c-nama"><?= e($row['nama']) ?></td>
+                            <td data-label="Jabatan" class="c-jabatan"><?= e($row['jabatan']) ?></td>
+                            <td data-label="Shift" class="c-shift"><?= e($row['shift']) ?></td>
+                            <td data-label="Jam Masuk" class="c-masuk"><?= e($row['jam_masuk']) ?></td>
+                            <td data-label="Status" class="c-status">
                                 <span class="badge <?= strtolower(str_replace(' ', '-', $row['status'])) ?>">
                                     <?= e($row['status']) ?>
                                 </span>
@@ -162,7 +159,7 @@ include __DIR__ . '/../../includes/Header.php';
 
                 <?php else: ?>
                     <tr>
-                        <td colspan="7" style="text-align: center;">Belum ada data absensi.</td>
+                        <td colspan="7" class="empty" style="text-align: center;">Belum ada data absensi.</td>
                     </tr>
                 <?php endif; ?>
             </tbody>
