@@ -194,7 +194,7 @@ include __DIR__ . '/../../includes/Header.php';
 
                         <?php if (!empty($p['lampiran'])): ?>
                             <p class="pj-row"><?= $svg('clip') ?>
-                                <a href="/uploads/izin/<?= rawurlencode($p['lampiran']) ?>" target="_blank" rel="noopener">
+                                <a href="/manager/izin_cuti/file.php?file=<?= rawurlencode($p['lampiran']) ?>" target="_blank" rel="noopener">
                                     Lihat Lampiran
                                 </a>
                             </p>

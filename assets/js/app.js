@@ -318,7 +318,7 @@ function bukaModalTolak(btn) {
 
 function bukaModalDokumen(btn) {
     const namaFile = btn.dataset.file;
-    const fileUrl = '/uploads/izin/' + encodeURIComponent(namaFile);
+    const fileUrl = '/manager/izin_cuti/file.php?file=' + encodeURIComponent(namaFile);
     const ekstensi = namaFile.split('.').pop().toLowerCase();
 
     const modal = document.getElementById('modal-dokumen');
