@@ -90,18 +90,31 @@ $sql_aktivitas = "
     SELECT 
         u.nama, 
         u.jabatan, 
-        CASE 
+        a.alasan_pulang_awal,
+        CASE
+            WHEN a.check_out IS NOT NULL AND a.check_out < waktu.shift_selesai THEN 'Pulang Lebih Awal'
             WHEN a.status_kehadiran = 'tepat_waktu' THEN 'Hadir'
             WHEN a.status_kehadiran = 'terlambat' THEN 'Terlambat'
             ELSE a.status_kehadiran
-        END AS status, 
-        TO_CHAR(a.check_in, 'HH24:MI') AS jam
+        END AS status,
+        TO_CHAR(
+            CASE WHEN a.check_out IS NOT NULL AND a.check_out < waktu.shift_selesai
+                 THEN a.check_out ELSE a.check_in END,
+            'HH24:MI'
+        ) AS jam
     FROM absensi a
     INNER JOIN jadwal j ON a.jadwal_id = j.id
+    INNER JOIN shift s ON j.shift_id = s.id
     INNER JOIN users u ON a.user_id = u.id
-    WHERE j.tanggal = CURRENT_DATE
-    ORDER BY a.check_in DESC
-    LIMIT 5
+    CROSS JOIN LATERAL (
+        SELECT CASE
+            WHEN s.jam_selesai <= s.jam_mulai
+                THEN j.tanggal + s.jam_selesai + INTERVAL '1 day'
+            ELSE j.tanggal + s.jam_selesai
+        END AS shift_selesai
+    ) waktu
+    WHERE j.tanggal = CURRENT_DATE OR a.check_out::date = CURRENT_DATE
+    ORDER BY GREATEST(a.check_in, a.check_out) DESC
 ";
 $aktivitas = $pdo->query($sql_aktivitas)->fetchAll();
 
@@ -215,10 +228,10 @@ include __DIR__ . '/../includes/Header.php';
     <!-- 3. Aktivitas absensi terbaru -->
     <section class="card panel">
         <h2>Aktivitas Absensi Terbaru</h2>
-        <div class="table-wrap">
+        <div class="table-wrap activity-scroll">
             <table class="table cards">
                 <thead>
-                    <tr><th>Nama</th><th>Jam</th><th>Status</th></tr>
+                    <tr><th>Nama</th><th>Jam</th><th>Status</th><th></th></tr>
                 </thead>
                 <tbody>
                     <?php foreach ($aktivitas as $a): ?>
@@ -233,10 +246,13 @@ include __DIR__ . '/../includes/Header.php';
                             <td data-label="Status">
                                 <span class="badge <?= str_replace(' ', '-', strtolower($a['status'])) ?>"><?= e($a['status']) ?></span>
                             </td>
+                            <td data-label="Alasan Pulang Awal">
+                                <?= $a['status'] === 'Pulang Lebih Awal' ? e($a['alasan_pulang_awal'] ?: '-') : '' ?>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$aktivitas): ?>
-                        <tr><td colspan="3" class="empty">Belum ada yang absen hari ini.</td></tr>
+                        <tr><td colspan="4" class="empty">Belum ada yang absen hari ini.</td></tr>
                     <?php endif; ?>
                 </tbody>
             </table>

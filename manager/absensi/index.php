@@ -3,6 +3,8 @@
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../includes/Auth.php';
+cek_role('manager');   // aktifkan setelah login selesai
 
 cek_role('manager');
 date_default_timezone_set('Asia/Jakarta');
@@ -15,17 +17,17 @@ $hariIni = date('Y-m-d');
 
 // Ambil log absensi hari ini melalui join tabel jadwal & shift
 $stmt = $pdo->prepare("
-    SELECT a.id, a.check_in, a.check_out, a.status_kehadiran,
+    SELECT a.id, a.check_in, a.check_out, a.status_kehadiran, a.alasan_pulang_awal, j.tanggal,
            u.kode_pegawai, u.nama, u.jabatan,
            s.nama_shift, s.jam_mulai, s.jam_selesai
     FROM absensi a
     JOIN users u ON a.user_id = u.id
     JOIN jadwal j ON a.jadwal_id = j.id
     JOIN shift s ON j.shift_id = s.id
-    WHERE j.tanggal = ?
-    ORDER BY a.check_in DESC
+    WHERE j.tanggal = ? OR a.check_out::date = ?
+    ORDER BY GREATEST(a.check_in, a.check_out) DESC
 ");
-$stmt->execute([$hariIni]);
+$stmt->execute([$hariIni, $hariIni]);
 $daftarAbsen = $stmt->fetchAll();
 
 include __DIR__ . '/../../includes/Header.php';
@@ -65,17 +67,23 @@ include __DIR__ . '/../../includes/Header.php';
                     <th>Jam Masuk</th>
                     <th>Jam Keluar</th>
                     <th>Status</th>
+                    <th>Alasan Pulang Awal</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($daftarAbsen)): ?>
-                    <tr><td colspan="6" class="empty">Belum ada pegawai yang melakukan absensi hari ini.</td></tr>
+                    <tr><td colspan="7" class="empty">Belum ada pegawai yang melakukan absensi hari ini.</td></tr>
                 <?php else: ?>
                     <?php foreach ($daftarAbsen as $row): ?>
                         <?php
                             $isTepat  = $row['status_kehadiran'] === 'tepat_waktu';
                             $badgeCls = $isTepat ? 'hadir' : 'terlambat';
                             $labelSts = $isTepat ? 'Tepat Waktu' : 'Terlambat';
+                            $pulangAwal = false;
+                            if ($row['check_out']) {
+                                [, $akhirShift] = jendela_shift($row['tanggal'], $row['jam_mulai'], $row['jam_selesai']);
+                                $pulangAwal = new DateTimeImmutable($row['check_out']) < $akhirShift;
+                            }
                         ?>
                         <tr>
                             <td data-label="Kode" class="strong"><?= e($row['kode_pegawai']) ?></td>
@@ -85,6 +93,12 @@ include __DIR__ . '/../../includes/Header.php';
                             <td data-label="Jam Keluar"><?= $row['check_out'] ? date('H:i', strtotime($row['check_out'])) . ' WIB' : '-' ?></td>
                             <td data-label="Status">
                                 <span class="badge <?= $badgeCls ?>"><?= $labelSts ?></span>
+                                <?php if ($pulangAwal): ?>
+                                    <span class="badge pulang-lebih-awal">Pulang Lebih Awal</span>
+                                <?php endif; ?>
+                            </td>
+                            <td data-label="Alasan Pulang Awal">
+                                <?= $pulangAwal ? e($row['alasan_pulang_awal'] ?: '-') : '-' ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

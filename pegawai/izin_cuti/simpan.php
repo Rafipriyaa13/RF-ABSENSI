@@ -172,6 +172,10 @@ $st = $pdo->prepare("
 $st->execute([$idPegawai, $tanggalMulai, $tanggalSelesai]);
 $hariDiminta = (int) $st->fetchColumn();
 
+if ($hariDiminta === 0) {
+    $gagalPengajuan('Tanggal pengajuan harus mencakup setidaknya satu hari jadwal masuk.');
+}
+
 $tahunMulai = (int) date('Y', strtotime($tanggalMulai));
 $tahunSelesai = (int) date('Y', strtotime($tanggalSelesai));
 $tahunIni = (int) date('Y');
@@ -184,9 +188,6 @@ if ($jenis === 'cuti') {
 
     if ($tahunMulai !== $tahunIni || $tahunSelesai !== $tahunIni) {
         $gagalPengajuan('Cuti hanya dapat diajukan untuk tahun ini.');
-    }
-    if ($hariDiminta === 0) {
-        $gagalPengajuan('Tidak ada jadwal masuk pada tanggal cuti yang dipilih.');
     }
     if ($jumlahCuti + $hariDiminta > 12) {
         $gagalPengajuan('Sisa kuota cuti tidak mencukupi.');

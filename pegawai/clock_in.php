@@ -41,8 +41,8 @@ $jadwal = $st->fetch();
 if (!$jadwal) {
     selesai('error', 'Anda tidak memiliki jadwal shift hari ini.');
 }
-if ($jadwal['status'] === 'libur' || !$jadwal['jam_mulai']) {
-    selesai('error', 'Hari ini adalah hari libur Anda.');
+if ($jadwal['status'] !== 'terjadwal' || !$jadwal['jam_mulai']) {
+    selesai('error', 'Jadwal Anda hari ini tidak berstatus terjadwal.');
 }
 
 // Izin / sakit / cuti yang sudah disetujui

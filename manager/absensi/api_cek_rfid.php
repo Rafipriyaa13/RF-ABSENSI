@@ -14,6 +14,12 @@ date_default_timezone_set('Asia/Jakarta');
 
 $uid  = strtoupper(trim($_GET['uid'] ?? ''));
 $tipe = $_GET['tipe'] ?? 'in';
+$pulangAwal = false;
+
+if (!in_array($tipe, ['in', 'out'], true)) {
+    echo json_encode(['ok' => false, 'pesan' => 'Jenis absensi tidak valid.']);
+    exit;
+}
 
 if ($uid === '') {
     echo json_encode(['ok' => false, 'pesan' => 'UID kartu kosong.']);
@@ -55,13 +61,20 @@ if ($jadwal) {
 }
 
 if ($tipe === 'in') {
-    if (!$jadwal || $jadwal['status'] === 'libur') {
-        echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ' tidak memiliki jadwal masuk hari ini.']);
+    if (!$jadwal || $jadwal['status'] !== 'terjadwal') {
+        echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ' tidak memiliki jadwal berstatus terjadwal hari ini.']);
         exit;
     }
     if ($absen && $absen['check_in']) {
         $jamMasukStr = date('H:i', strtotime($absen['check_in']));
         echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ' sudah Clock In pukul ' . $jamMasukStr . ' WIB.']);
+        exit;
+    }
+
+    [, $selesaiShift] = jendela_shift($hariIni, $jadwal['jam_mulai'], $jadwal['jam_selesai']);
+    $sekarang = new DateTimeImmutable('now');
+    if ($sekarang >= $selesaiShift) {
+        echo json_encode(['ok' => false, 'pesan' => 'Shift pegawai ini sudah berakhir.']);
         exit;
     }
 } else {
@@ -89,13 +102,7 @@ if ($tipe === 'in') {
     }
 
     [, $selesaiShift] = jendela_shift($absenTerbuka['tanggal'], $absenTerbuka['jam_mulai'], $absenTerbuka['jam_selesai']);
-    if (new DateTimeImmutable('now') < $selesaiShift) {
-        echo json_encode([
-            'ok' => false,
-            'pesan' => $pegawai['nama'] . ' belum bisa Clock Out. Shift berakhir pukul ' . $selesaiShift->format('H:i') . ' WIB.'
-        ]);
-        exit;
-    }
+    $pulangAwal = new DateTimeImmutable('now') < $selesaiShift;
 
     $jadwal = $absenTerbuka;
     $absen = $absenTerbuka;
@@ -110,6 +117,7 @@ echo json_encode([
         'shift'          => $jadwal['nama_shift'] ?? '-',
         'jam_shift'      => isset($jadwal['jam_mulai']) ? substr($jadwal['jam_mulai'], 0, 5) . ' - ' . substr($jadwal['jam_selesai'], 0, 5) : '-',
         'jam_masuk'      => ($absen && $absen['check_in']) ? date('H:i', strtotime($absen['check_in'])) : null,
-        'waktu_sekarang' => date('H:i:s')
+        'waktu_sekarang' => date('H:i:s'),
+        'pulang_awal'    => $pulangAwal
     ]
 ]);

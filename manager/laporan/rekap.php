@@ -52,11 +52,17 @@ WITH input_bulan AS (
     rekap_izin AS (
         SELECT 
             ic.user_id,
-            SUM(
-                LEAST(ic.tanggal_selesai, p.batas_hitung) - GREATEST(ic.tanggal_mulai, p.awal_bulan) + 1
-            ) AS total_izin
+            COUNT(DISTINCT j.tanggal) FILTER (WHERE ic.jenis = 'cuti') AS cuti,
+            COUNT(DISTINCT j.tanggal) FILTER (WHERE ic.jenis = 'sakit') AS sakit,
+            COUNT(DISTINCT j.tanggal) FILTER (WHERE ic.jenis = 'izin') AS izin
         FROM izin_cuti ic
         CROSS JOIN periode p
+        JOIN jadwal j
+          ON j.user_id = ic.user_id
+         AND j.tanggal BETWEEN GREATEST(ic.tanggal_mulai, p.awal_bulan)
+                           AND LEAST(ic.tanggal_selesai, p.batas_hitung)
+         AND j.status = 'terjadwal'
+         AND j.shift_id IS NOT NULL
         WHERE p.batas_hitung >= p.awal_bulan
           AND ic.status_approval = 'disetujui'
           AND ic.tanggal_mulai <= p.batas_hitung
@@ -70,7 +76,9 @@ WITH input_bulan AS (
         COALESCE(ra.hari_kerja, 0) AS hari_kerja,
         COALESCE(ra.hadir, 0) AS hadir,
         COALESCE(ra.terlambat, 0) AS terlambat,
-        COALESCE(ri.total_izin, 0) AS izin
+        COALESCE(ri.cuti, 0) AS cuti,
+        COALESCE(ri.sakit, 0) AS sakit,
+        COALESCE(ri.izin, 0) AS izin
     FROM users u
     LEFT JOIN rekap_absensi ra ON ra.user_id = u.id
     LEFT JOIN rekap_izin ri ON ri.user_id = u.id
@@ -106,6 +114,8 @@ $raw_data = $stmt->fetchAll();
 // Hitung Alfa dan Persentase
 $rekap = [];
 $total_terlambat = 0;
+$total_cuti = 0;
+$total_sakit = 0;
 $total_izin = 0;
 $total_alfa = 0;
 $total_persen = 0;
@@ -113,17 +123,20 @@ $pegawai_terjadwal = 0;
 
 foreach ($raw_data as $row) {
     $hadir     = (int)$row['hadir'];
+    $cuti      = (int)$row['cuti'];
+    $sakit     = (int)$row['sakit'];
     $izin      = (int)$row['izin'];
+    $totalIzinHari = $cuti + $sakit + $izin;
     $hariKerja = (int)$row['hari_kerja'];
     
     // Hitung Alfa
-    $alfa = max(0, $hariKerja - ($hadir + $izin));
+    $alfa = max(0, $hariKerja - ($hadir + $totalIzinHari));
     
     // Hitung Persentase Kehadiran
-    $persen = $hariKerja > 0 ? round(($hadir / $hariKerja) * 100) : 0;
+    $persen = $hariKerja > 0 ? round(($hadir / $hariKerja) * 100) : null;
     
     // Level warna progress bar
-    $level = $persen >= 90 ? 'tinggi' : ($persen >= 75 ? 'sedang' : 'rendah');
+    $level = $persen === null ? '' : ($persen >= 90 ? 'tinggi' : ($persen >= 75 ? 'sedang' : 'rendah'));
 
     $rekap[] = [
         'kode' => $row['kode'],
@@ -132,6 +145,8 @@ foreach ($raw_data as $row) {
         'hari_kerja' => $hariKerja,
         'hadir' => $hadir,
         'terlambat' => (int)$row['terlambat'],
+        'cuti' => $cuti,
+        'sakit' => $sakit,
         'izin' => $izin,
         'alfa' => $alfa,
         'persen' => $persen,
@@ -140,6 +155,8 @@ foreach ($raw_data as $row) {
 
     // Akumulasi untuk kartu statistik di atas
     $total_terlambat += (int)$row['terlambat'];
+    $total_cuti += $cuti;
+    $total_sakit += $sakit;
     $total_izin += $izin;
     $total_alfa += $alfa;
 
@@ -150,6 +167,7 @@ foreach ($raw_data as $row) {
 }
 
 $rata_rata = $pegawai_terjadwal > 0 ? round($total_persen / $pegawai_terjadwal) : 0;
+$totalHariIzin = $total_cuti + $total_sakit + $total_izin;
 $labelBulan = date('F Y', strtotime($bulan . '-01'));
 
 include __DIR__ . '/../../includes/Header.php';
@@ -166,8 +184,8 @@ include __DIR__ . '/../../includes/Header.php';
         <p class="stat-value"><?= $total_terlambat ?> <small>Kali</small></p>
     </article>
     <article class="card stat">
-        <span class="stat-label">Total Izin / Cuti</span>
-        <p class="stat-value"><?= $total_izin ?> <small>Hari</small></p>
+        <span class="stat-label">Total Cuti, Sakit, dan Izin</span>
+        <p class="stat-value"><?= $totalHariIzin ?> <small>Hari</small></p>
     </article>
     <article class="card stat">
         <span class="stat-label">Total Alfa</span>
@@ -212,7 +230,9 @@ include __DIR__ . '/../../includes/Header.php';
                     <th>Jabatan</th>
                     <th class="num">Hadir</th>
                     <th class="num">Terlambat</th>
-                    <th class="num">Izin/Cuti</th>
+                    <th class="num">Cuti</th>
+                    <th class="num">Sakit</th>
+                    <th class="num">Izin</th>
                     <th class="num">Alfa</th>
                     <th>Kehadiran</th>
                 </tr>
@@ -226,26 +246,38 @@ include __DIR__ . '/../../includes/Header.php';
                             <td data-label="Jabatan" class="c-jabatan"><?= e($r['jabatan']) ?></td>
                             <td data-label="Hadir" class="num c-hadir"><?= $r['hadir'] ?></td>
                             <td data-label="Terlambat" class="num c-telat"><?= $r['terlambat'] ?></td>
-                            <td data-label="Izin/Cuti" class="num c-izin"><?= $r['izin'] ?></td>
+                            <td data-label="Cuti" class="num c-cuti"><?= $r['cuti'] ?></td>
+                            <td data-label="Sakit" class="num c-sakit"><?= $r['sakit'] ?></td>
+                            <td data-label="Izin" class="num c-izin"><?= $r['izin'] ?></td>
                             <td data-label="Alfa" class="num c-alfa <?= $r['alfa'] > 0 ? 'warn' : '' ?>"><?= $r['alfa'] ?></td>
                             <td data-label="Kehadiran" class="c-bar">
-                                <div class="bar-wrap">
-                                    <div class="bar">
-                                        <span class="bar-<?= $r['level'] ?>" style="width:<?= $r['persen'] ?>%"></span>
+                                <?php if ($r['hari_kerja'] > 0): ?>
+                                    <div class="bar-wrap">
+                                        <div class="bar">
+                                            <span class="bar-<?= e($r['level']) ?>" style="width:<?= (int)$r['persen'] ?>%"></span>
+                                        </div>
+                                        <b><?= (int)$r['persen'] ?>%</b>
                                     </div>
-                                    <b><?= $r['persen'] ?>%</b>
-                                </div>
+                                <?php else: ?>
+                                    &ndash;
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="8" class="empty" style="text-align: center;">Tidak ada data rekap yang sesuai.</td>
+                        <td colspan="10" class="empty" style="text-align: center;">Tidak ada data rekap yang sesuai.</td>
                     </tr>
                 <?php endif; ?>
             </tbody>
         </table>
     </div>
+    <p class="filter-info" role="note" style="padding: 12px 20px 16px;">
+        <strong>Catatan:</strong> Hadir = jumlah hari dengan absensi masuk; Terlambat = jumlah absensi terlambat;
+        Cuti, Sakit, dan Izin = hari jadwal masuk yang tercakup pengajuan disetujui;
+        Alfa = hari jadwal masuk tanpa absensi atau pengajuan disetujui;
+        Kehadiran = Hadir dibagi hari kerja. Hari libur tidak dihitung.
+    </p>
 </section>
 
 <script>

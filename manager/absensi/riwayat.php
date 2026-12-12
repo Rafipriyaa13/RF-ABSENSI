@@ -45,7 +45,11 @@ $sql = "
         u.jabatan, 
         TO_CHAR(j.tanggal, 'YYYY-MM-DD') AS tanggal,
         TO_CHAR(s.jam_mulai, 'HH24:MI') || ' - ' || TO_CHAR(s.jam_selesai, 'HH24:MI') AS shift, 
+        s.jam_mulai,
+        s.jam_selesai,
+        a.check_out AS check_out_at,
         COALESCE(TO_CHAR(a.check_in, 'HH24:MI'), '-') AS jam_masuk, 
+        COALESCE(TO_CHAR(a.check_out, 'HH24:MI'), '-') AS jam_keluar,
         CASE 
             WHEN a.status_kehadiran = 'tepat_waktu' THEN 'Hadir'
             WHEN a.status_kehadiran = 'terlambat' THEN 'Terlambat'
@@ -137,6 +141,7 @@ include __DIR__ . '/../../includes/Header.php';
                     <th>Jabatan</th>
                     <th>Shift</th>
                     <th>Jam Masuk</th>
+                    <th>Jam Keluar</th>
                     <th>Status</th>
                 </tr>
             </thead>
@@ -144,6 +149,13 @@ include __DIR__ . '/../../includes/Header.php';
                 <?php if (count($absensi) > 0): ?>
 
                     <?php foreach ($absensi as $row): ?>
+                        <?php
+                            $pulangAwal = false;
+                            if ($row['check_out_at']) {
+                                [, $akhirShift] = jendela_shift($row['tanggal'], $row['jam_mulai'], $row['jam_selesai']);
+                                $pulangAwal = new DateTimeImmutable($row['check_out_at']) < $akhirShift;
+                            }
+                        ?>
                         <tr class="abs-row">
                             <td data-label="Tanggal" class="c-tgl"><?= date('d/m/y', strtotime($row['tanggal'])) ?></td>
                             <td data-label="Kode" class="c-kode"><?= e($row['kode']) ?></td>
@@ -151,17 +163,21 @@ include __DIR__ . '/../../includes/Header.php';
                             <td data-label="Jabatan" class="c-jabatan"><?= e($row['jabatan']) ?></td>
                             <td data-label="Shift" class="c-shift"><?= e($row['shift']) ?></td>
                             <td data-label="Jam Masuk" class="c-masuk"><?= e($row['jam_masuk']) ?></td>
+                            <td data-label="Jam Keluar" class="c-keluar"><?= e($row['jam_keluar']) ?></td>
                             <td data-label="Status" class="c-status">
                                 <span class="badge <?= strtolower(str_replace(' ', '-', $row['status'])) ?>">
                                     <?= e($row['status']) ?>
                                 </span>
+                                <?php if ($pulangAwal): ?>
+                                    <span class="badge pulang-lebih-awal">Pulang Lebih Awal</span>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
 
                 <?php else: ?>
                     <tr>
-                        <td colspan="7" class="empty" style="text-align: center;">Belum ada data absensi.</td>
+                        <td colspan="8" class="empty" style="text-align: center;">Belum ada data absensi.</td>
                     </tr>
                 <?php endif; ?>
             </tbody>

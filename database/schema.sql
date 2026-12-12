@@ -76,6 +76,7 @@ CREATE TABLE absensi (
     user_id          INT NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
     check_in         TIMESTAMP,
     check_out        TIMESTAMP,
+    alasan_pulang_awal TEXT,
     status_kehadiran VARCHAR(15) NOT NULL
                      CHECK (status_kehadiran IN ('tepat_waktu', 'terlambat')),
     UNIQUE (jadwal_id),

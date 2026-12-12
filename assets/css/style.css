@@ -371,6 +371,13 @@ body.nav-collapsed .main {
     color: #92400e
 }
 
+.badge.pulang-lebih-awal {
+    margin-top: 4px;
+    background: #ffedd5;
+    border-color: #fed7aa;
+    color: #9a3412
+}
+
 .badge.izin {
     background: #fff;
     color: var(--ink)
@@ -1934,6 +1941,18 @@ body.nav-collapsed .main {
 }
 
 .dash-grid > * { min-width: 0 }
+
+.activity-scroll {
+    max-height: 380px;
+    overflow: auto;
+    overscroll-behavior: contain
+}
+
+.activity-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1
+}
 
 .muted-text {
     color: var(--muted);
@@ -3553,8 +3572,9 @@ body.nav-collapsed .main {
     }
 
     /* ---------- Tile kecil (dipakai 3 halaman) ---------- */
-    .abs-row td.c-tgl, .abs-row td.c-shift, .abs-row td.c-masuk,
-    .rk-row td.c-hadir, .rk-row td.c-telat, .rk-row td.c-izin, .rk-row td.c-alfa,
+    .abs-row td.c-tgl, .abs-row td.c-shift, .abs-row td.c-masuk, .abs-row td.c-keluar,
+    .rk-row td.c-hadir, .rk-row td.c-telat, .rk-row td.c-cuti, .rk-row td.c-sakit,
+    .rk-row td.c-izin, .rk-row td.c-alfa,
     .iz-row td[data-label="Jenis"], .iz-row td[data-label="Periode"], .iz-row td[data-label="Durasi"] {
         padding: 8px 10px !important;
         border-radius: 10px;
@@ -3564,8 +3584,11 @@ body.nav-collapsed .main {
     .table.cards tr.abs-row td.c-tgl::before,
     .table.cards tr.abs-row td.c-shift::before,
     .table.cards tr.abs-row td.c-masuk::before,
+    .table.cards tr.abs-row td.c-keluar::before,
     .table.cards tr.rk-row td.c-hadir::before,
     .table.cards tr.rk-row td.c-telat::before,
+    .table.cards tr.rk-row td.c-cuti::before,
+    .table.cards tr.rk-row td.c-sakit::before,
     .table.cards tr.rk-row td.c-izin::before,
     .table.cards tr.rk-row td.c-alfa::before,
     .table.cards tr.iz-row td[data-label="Jenis"]::before,
@@ -3590,7 +3613,8 @@ body.nav-collapsed .main {
         grid-template-areas:
             "nama    nama    status"
             "jabatan jabatan kode"
-            "tgl     shift   masuk";
+            "tgl     shift   masuk"
+            "keluar  keluar  keluar";
         gap: 4px 8px;
         align-items: center;
         padding: 14px 16px
@@ -3606,7 +3630,8 @@ body.nav-collapsed .main {
 
     .table.cards tr.abs-row td.c-tgl,
     .table.cards tr.abs-row td.c-shift,
-    .table.cards tr.abs-row td.c-masuk {
+    .table.cards tr.abs-row td.c-masuk,
+    .table.cards tr.abs-row td.c-keluar {
         margin-top: 8px;
         font-size: 13px;
         font-weight: 600
@@ -3615,18 +3640,21 @@ body.nav-collapsed .main {
     .abs-row .c-tgl   { grid-area: tgl }
     .abs-row .c-shift { grid-area: shift }
     .abs-row .c-masuk { grid-area: masuk }
+    .abs-row .c-keluar { grid-area: keluar }
 
     /* =====================================================
        2. LAPORAN / REKAP
        ===================================================== */
     .table.cards tr.rk-row {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         grid-template-areas:
-            "nama    nama    nama    kode"
-            "jabatan jabatan jabatan jabatan"
-            "bar     bar     bar     bar"
-            "hadir   telat   izin    alfa";
+            "nama    nama    nama"
+            "kode    kode    kode"
+            "jabatan jabatan jabatan"
+            "bar     bar     bar"
+            "hadir   telat   alfa"
+            "cuti    sakit   izin";
         gap: 4px 8px;
         align-items: center;
         padding: 14px 16px
@@ -3636,7 +3664,7 @@ body.nav-collapsed .main {
     .table.cards tr.rk-row td::before { display: none }
 
     .rk-row .c-nama    { grid-area: nama; font-size: 15px; font-weight: 600; line-height: 1.3 }
-    .table.cards tr.rk-row td.c-kode { grid-area: kode; justify-self: end; font-size: 12.5px; font-weight: 500; color: var(--muted) }
+    .table.cards tr.rk-row td.c-kode { grid-area: kode; font-size: 12.5px; font-weight: 500; color: var(--muted) }
     .rk-row .c-jabatan { grid-area: jabatan; font-size: 12.5px; color: var(--muted) }
 
     .table.cards tr.rk-row td.c-bar { grid-area: bar; margin: 10px 0 4px }
@@ -3646,11 +3674,15 @@ body.nav-collapsed .main {
 
     .rk-row .c-hadir { grid-area: hadir }
     .rk-row .c-telat { grid-area: telat }
+    .rk-row .c-cuti  { grid-area: cuti }
+    .rk-row .c-sakit { grid-area: sakit }
     .rk-row .c-izin  { grid-area: izin }
     .rk-row .c-alfa  { grid-area: alfa }
 
     .table.cards tr.rk-row td.c-hadir,
     .table.cards tr.rk-row td.c-telat,
+    .table.cards tr.rk-row td.c-cuti,
+    .table.cards tr.rk-row td.c-sakit,
     .table.cards tr.rk-row td.c-izin,
     .table.cards tr.rk-row td.c-alfa {
         text-align: center;

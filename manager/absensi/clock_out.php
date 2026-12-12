@@ -3,6 +3,8 @@
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../includes/Auth.php';
+cek_role('manager');   // aktifkan setelah login selesai
 
 cek_role('manager');
 date_default_timezone_set('Asia/Jakarta');
@@ -50,17 +52,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $sekarang = new DateTimeImmutable('now');
                 [, $selesaiShift] = jendela_shift($absen['tanggal'], $absen['jam_mulai'], $absen['jam_selesai']);
 
-                if ($sekarang < $selesaiShift) {
-                    $error = $user['nama'] . ' belum bisa Clock Out. Shift berakhir pukul ' . $selesaiShift->format('H:i') . ' WIB.';
-                } else {
+                $pulangAwal = $sekarang < $selesaiShift;
+                $alasanPulangAwal = null;
+                if ($pulangAwal) {
+                    $alasanPulangAwal = trim((string)($_POST['alasan_pulang_awal'] ?? ''));
+                    $panjangAlasan = function_exists('mb_strlen') ? mb_strlen($alasanPulangAwal) : strlen($alasanPulangAwal);
+                    if ($panjangAlasan < 5 || $panjangAlasan > 500) {
+                        $error = 'Alasan pulang lebih awal harus diisi 5–500 karakter.';
+                    }
+                }
+
+                if ($error === '') {
                     $timestamp = $sekarang->format('Y-m-d H:i:s');
-                    $upd = $pdo->prepare("UPDATE absensi SET check_out = ? WHERE id = ? AND check_out IS NULL");
-                    $upd->execute([$timestamp, $absen['id']]);
+                    $upd = $pdo->prepare("UPDATE absensi SET check_out = ?, alasan_pulang_awal = ? WHERE id = ? AND check_out IS NULL");
+                    $upd->execute([$timestamp, $alasanPulangAwal, $absen['id']]);
 
                     if ($upd->rowCount() !== 1) {
                         $error = $user['nama'] . ' sudah melakukan Clock Out.';
                     } else {
-                        set_flash('sukses', 'Clock Out berhasil: ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . date('H:i', strtotime($timestamp)) . ' WIB.');
+                        $pesan = $pulangAwal ? 'Pulang lebih awal tercatat' : 'Clock Out berhasil';
+                        set_flash('sukses', $pesan . ': ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . date('H:i', strtotime($timestamp)) . ' WIB.');
                         header('Location: /manager/absensi/clock_out.php');
                         exit;
                     }
@@ -122,6 +133,10 @@ include __DIR__ . '/../../includes/Header.php';
                                 <b id="prevWaktu" style="color:#dc2626;">-</b>
                             </div>
                         </div>
+                        <div id="alasanPulangAwalWrap" class="field" style="grid-column:1/-1;" hidden>
+                            <label for="alasan_pulang_awal">Alasan pulang lebih awal</label>
+                            <textarea id="alasan_pulang_awal" name="alasan_pulang_awal" minlength="5" maxlength="500"></textarea>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -160,6 +175,8 @@ include __DIR__ . '/../../includes/Header.php';
     const btnSubmit  = document.getElementById('btnSubmitOut');
     const btnReset   = document.getElementById('btnResetScan');
     const liveClock  = document.getElementById('liveClock');
+    const alasanWrap = document.getElementById('alasanPulangAwalWrap');
+    const alasanInput = document.getElementById('alasan_pulang_awal');
 
     setInterval(() => {
         const now = new Date();
@@ -170,6 +187,9 @@ include __DIR__ . '/../../includes/Header.php';
         rfidInput.value = '';
         wrap.classList.remove('filled');
         previewSec.hidden = true;
+        alasanWrap.hidden = true;
+        alasanInput.required = false;
+        alasanInput.value = '';
         btnSubmit.disabled = true;
         stateText.style.color = '#6b7280';
         stateText.textContent = 'Siap membaca kartu berikutnya.';
@@ -190,13 +210,17 @@ include __DIR__ . '/../../includes/Header.php';
             if (json.ok) {
                 wrap.classList.add('filled');
                 stateText.style.color = '#166534';
-                stateText.textContent = 'Kartu valid. Klik Submit Clock Out untuk menyelesaikan.';
+                stateText.textContent = json.data.pulang_awal
+                    ? 'Pegawai pulang sebelum shift selesai. Isi alasan lalu Submit.'
+                    : 'Kartu valid. Klik Submit Clock Out untuk menyelesaikan.';
 
                 document.getElementById('prevNama').textContent     = json.data.nama;
                 document.getElementById('prevKode').textContent     = json.data.kode_pegawai + ' • ' + json.data.jabatan;
                 document.getElementById('prevShift').textContent    = json.data.shift;
                 document.getElementById('prevJamMasuk').textContent = json.data.jam_masuk + ' WIB';
                 document.getElementById('prevWaktu').textContent    = json.data.waktu_sekarang + ' WIB';
+                alasanWrap.hidden = !json.data.pulang_awal;
+                alasanInput.required = json.data.pulang_awal;
 
                 previewSec.hidden = false;
                 btnSubmit.disabled = false;
@@ -206,12 +230,20 @@ include __DIR__ . '/../../includes/Header.php';
                 stateText.style.color = '#b91c1c';
                 stateText.textContent = json.pesan;
                 previewSec.hidden = true;
+                alasanWrap.hidden = true;
+                alasanInput.required = false;
+                alasanInput.value = '';
                 btnSubmit.disabled = true;
                 rfidInput.select();
             }
         } catch (err) {
             stateText.style.color = '#b91c1c';
             stateText.textContent = 'Gagal terhubung ke server.';
+            alasanWrap.hidden = true;
+            alasanInput.required = false;
+            alasanInput.value = '';
+            previewSec.hidden = true;
+            btnSubmit.disabled = true;
         }
     }
 

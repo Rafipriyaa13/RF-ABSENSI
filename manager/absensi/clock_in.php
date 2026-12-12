@@ -3,6 +3,8 @@
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../includes/Auth.php';
+cek_role('manager');   // aktifkan setelah login selesai
 
 cek_role('manager');
 date_default_timezone_set('Asia/Jakarta');
@@ -30,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Kartu RFID tidak valid atau pegawai nonaktif.';
         } else {
             $stmtJ = $pdo->prepare("
-                SELECT j.id, j.status, s.jam_mulai 
+                SELECT j.id, j.status, s.jam_mulai, s.jam_selesai
                 FROM jadwal j 
                 JOIN shift s ON j.shift_id = s.id 
                 WHERE j.user_id = ? AND j.tanggal = ?
@@ -38,24 +40,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtJ->execute([$user['id'], $hariIni]);
             $jadwal = $stmtJ->fetch();
 
-            if (!$jadwal || $jadwal['status'] === 'libur') {
-                $error = $user['nama'] . ' tidak memiliki jadwal shift hari ini.';
+            if (!$jadwal || $jadwal['status'] !== 'terjadwal') {
+                $error = $user['nama'] . ' tidak memiliki jadwal berstatus terjadwal hari ini.';
             } else {
-                // Sesuai constraint schema.sql: 'tepat_waktu' atau 'terlambat'
-                $statusKehadiran = ($jamKini > $jadwal['jam_mulai']) ? 'terlambat' : 'tepat_waktu';
+                $sekarang = new DateTimeImmutable('now');
+                [$mulaiShift, $selesaiShift] = jendela_shift($hariIni, $jadwal['jam_mulai'], $jadwal['jam_selesai']);
+                if ($sekarang >= $selesaiShift) {
+                    $error = $user['nama'] . ' sudah melewati waktu shift hari ini.';
+                } else {
+                    // Sesuai constraint schema.sql: 'tepat_waktu' atau 'terlambat'
+                    $statusKehadiran = ($sekarang->setTime((int)$sekarang->format('H'), (int)$sekarang->format('i'), 0) > $mulaiShift) ? 'terlambat' : 'tepat_waktu';
 
-                try {
-                    $ins = $pdo->prepare("
-                        INSERT INTO absensi (jadwal_id, user_id, check_in, status_kehadiran)
-                        VALUES (?, ?, ?, ?)
-                    ");
-                    $ins->execute([$jadwal['id'], $user['id'], $timestamp, $statusKehadiran]);
+                    try {
+                        $ins = $pdo->prepare("
+                            INSERT INTO absensi (jadwal_id, user_id, check_in, status_kehadiran)
+                            VALUES (?, ?, ?, ?)
+                        ");
+                        $ins->execute([$jadwal['id'], $user['id'], $timestamp, $statusKehadiran]);
 
-                    set_flash('sukses', 'Clock In berhasil: ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . substr($jamKini, 0, 5) . ' WIB.');
-                    header('Location: /manager/absensi/clock_in.php');
-                    exit;
-                } catch (PDOException $ex) {
-                    $error = 'Gagal menyimpan: ' . $user['nama'] . ' sudah melakukan Clock In hari ini.';
+                        set_flash('sukses', 'Clock In berhasil: ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . substr($jamKini, 0, 5) . ' WIB.');
+                        header('Location: /manager/absensi/clock_in.php');
+                        exit;
+                    } catch (PDOException $ex) {
+                        $error = 'Gagal menyimpan: ' . $user['nama'] . ' sudah melakukan Clock In hari ini.';
+                    }
                 }
             }
         }

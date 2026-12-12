@@ -160,14 +160,16 @@ if ($absenHariIni && $absenHariIni['check_in']) {
 
 // Clock Out
 $keluarAktif = false;
+$pulangAwalTersedia = false;
 $menungguMs  = null;   // waktu (ms) shift selesai, dipakai JS untuk memuat ulang otomatis
 if ($absenAktif) {
     [, $selesaiAktif] = jendela_shift($absenAktif['tanggal'], $absenAktif['jam_mulai'], $absenAktif['jam_selesai']);
+    $keluarAktif = true;
     if ($sekarang >= $selesaiAktif) {
-        $keluarAktif = true;
         $keluarNote  = 'Shift selesai ' . $selesaiAktif->format('H:i');
     } else {
-        $keluarNote = 'Belum Waktunya Pulang';
+        $keluarNote = 'Pulang lebih awal';
+        $pulangAwalTersedia = true;
         $menungguMs = $selesaiAktif->getTimestamp() * 1000;
     }
 } elseif ($absenHariIni && $absenHariIni['check_out']) {
@@ -215,6 +217,12 @@ include __DIR__ . '/../includes/Header.php';
                 </button>
             </form>
             <form method="post" action="/pegawai/clock_out.php">
+                <?php if ($pulangAwalTersedia): ?>
+                    <div class="field">
+                        <label for="alasan_pulang_awal">Alasan pulang lebih awal</label>
+                        <textarea id="alasan_pulang_awal" name="alasan_pulang_awal" maxlength="500" minlength="5" required></textarea>
+                    </div>
+                <?php endif; ?>
                 <button type="submit" class="clock-btn" <?= $keluarAktif ? '' : 'disabled' ?>>
                     <span class="ic">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/></svg>
