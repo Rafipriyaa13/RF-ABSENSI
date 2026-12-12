@@ -3,6 +3,81 @@
 require_once __DIR__ . '/../includes/Functions.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../config/database.php';
+$konfigurasiEmail = require __DIR__ . '/../config/mail.php';
+
+function kirim_email_reset_brevo(string $email, string $nama, string $resetLink, array $config): bool
+{
+    $apiKey = trim((string) ($config['brevo_api_key'] ?? ''));
+    $fromEmail = trim((string) ($config['brevo_from_email'] ?? ''));
+    $fromName = trim((string) ($config['brevo_from_name'] ?? ''));
+
+    if ($apiKey === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
+        error_log('Email reset tidak dikirim: konfigurasi Brevo belum lengkap.');
+        return false;
+    }
+
+    $namaAman = preg_replace('/[\r\n]+/', ' ', $nama) ?? '';
+    $fromNameAman = preg_replace('/[\r\n]+/', ' ', $fromName) ?? '';
+    $namaHtml = e($namaAman);
+    $tautanHtml = e($resetLink);
+
+    $payload = json_encode([
+        'sender' => [
+            'name' => $fromNameAman !== '' ? $fromNameAman : 'Sistem Absensi Richeese Factory',
+            'email' => $fromEmail,
+        ],
+        'to' => [[
+            'email' => $email,
+            'name' => $namaAman,
+        ]],
+        'subject' => 'Reset Password Akun Absensi',
+        'htmlContent' => '<p>Halo <b>' . $namaHtml . '</b>,</p>'
+            . '<p>Kami menerima permintaan untuk mengatur ulang password akun Anda. '
+            . 'Klik tautan berikut. Tautan berlaku selama 1 jam.</p>'
+            . '<p><a href="' . $tautanHtml . '" style="padding:10px 16px;background:#e8182c;color:#fff;'
+            . 'text-decoration:none;border-radius:6px;display:inline-block;">Reset Password Sekarang</a></p>'
+            . '<p>Jika Anda tidak merasa meminta reset password, abaikan email ini.</p>',
+        'textContent' => "Halo {$namaAman},\n\n"
+            . "Kami menerima permintaan untuk mengatur ulang password akun Anda. "
+            . "Buka tautan ini dalam 1 jam: {$resetLink}\n\n"
+            . 'Jika Anda tidak merasa meminta reset password, abaikan email ini.',
+    ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+    if ($payload === false) {
+        error_log('Email reset tidak dikirim: gagal membentuk payload email.');
+        return false;
+    }
+
+    $context = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => "api-key: {$apiKey}\r\n"
+                . "Content-Type: application/json\r\n"
+                . "Accept: application/json\r\n",
+            'content' => $payload,
+            'timeout' => 15,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+        ],
+    ]);
+
+    $responseBody = @file_get_contents('https://api.brevo.com/v3/smtp/email', false, $context);
+    $statusCode = 0;
+    foreach ($http_response_header ?? [] as $header) {
+        if (preg_match('/^HTTP\/\S+\s+(\d{3})/', $header, $cocok)) {
+            $statusCode = (int) $cocok[1];
+            break;
+        }
+    }
+
+    $response = is_string($responseBody) ? json_decode($responseBody, true) : null;
+    if ($statusCode < 200 || $statusCode >= 300 || empty($response['messageId'])) {
+        error_log('Pengiriman email reset melalui Brevo gagal (HTTP ' . $statusCode . ').');
+        return false;
+    }
+
+    return true;
+}
 
 if (sudah_login()) {
     header('Location: ' . dashboard_url($_SESSION['role']));
@@ -26,71 +101,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user = $stmt->fetch();
 
         if ($user && $user['status'] === 'aktif') {
-            // 1. Hapus token lama milik email ini jika ada
-            $pdo->prepare("DELETE FROM password_resets WHERE email = ?")->execute([$email]);
+            $appUrl = rtrim((string) ($konfigurasiEmail['app_url'] ?? ''), '/');
+            $bagianUrl = parse_url($appUrl);
+            $urlAman = is_array($bagianUrl)
+                && !empty($bagianUrl['host'])
+                && in_array(strtolower($bagianUrl['scheme'] ?? ''), ['http', 'https'], true)
+                && empty($bagianUrl['user'])
+                && empty($bagianUrl['pass'])
+                && empty($bagianUrl['query'])
+                && empty($bagianUrl['fragment'])
+                && (strtolower($bagianUrl['scheme']) === 'https'
+                    || in_array(strtolower($bagianUrl['host']), ['localhost', '127.0.0.1'], true));
 
-            // 2. Buat token acak 64 karakter & masa berlaku 1 jam
-            // 2. Buat token acak 64 karakter & masa berlaku 1 jam langsung pakai jam Database
-            $token = bin2hex(random_bytes(32));
+            if (!$urlAman) {
+                error_log('Email reset tidak dikirim: APP_URL belum dikonfigurasi dengan URL HTTPS yang valid.');
+            } else {
+                // Ganti token lama hanya setelah konfigurasi URL valid.
+                $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
 
-            $ins = $pdo->prepare("
-    INSERT INTO password_resets (email, token, expires_at) 
-    VALUES (?, ?, NOW() + INTERVAL '1 hour')
-");
-            $ins->execute([$email, $token]);
-            // 3. Susun link reset password
-            $protocol  = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
-            $host      = $_SERVER['HTTP_HOST'];
-            $resetLink = $protocol . $host . '/auth/reset_password.php?token=' . $token;
+                $token = bin2hex(random_bytes(32));
+                $ins = $pdo->prepare("
+                    INSERT INTO password_resets (email, token, expires_at)
+                    VALUES (?, ?, NOW() + INTERVAL '1 hour')
+                ");
+                $ins->execute([$email, $token]);
 
-            // 4. Kirim email menggunakan PHPMailer (jika terinstal)
-            $emailTerkirim = false;
-            $autoloadPath  = __DIR__ . '/../vendor/autoload.php';
-
-            if (file_exists($autoloadPath)) {
-                require_once $autoloadPath;
-                if (class_exists('PHPMailer\PHPMailer\PHPMailer')) {
-                    $mail = new PHPMailer\PHPMailer\PHPMailer(true);
-                    try {
-                        $mail->isSMTP();
-                        $mail->Host       = 'smtp.gmail.com';
-                        $mail->SMTPAuth   = true;
-                        $mail->Username   = 'raffnugraha13@gmail.com'; // Ganti dengan alamat Gmail Anda
-                        $mail->Password   = 'dnxx rjwh gurc zjvr';          // Paste 16 digit App Password di sini
-                        $mail->SMTPSecure = PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
-                        $mail->Port       = 587;
-
-                        $mail->setFrom('raffnugraha13@gmail.com', 'Sistem Absensi Richeese Factory');
-                        $mail->addAddress($email, $user['nama']);
-
-                        $mail->isHTML(true);
-                        $mail->Subject = 'Reset Password Akun Absensi';
-                        $mail->Body    = "
-                            <p>Halo <b>" . e($user['nama']) . "</b>,</p>
-                            <p>Kami menerima permintaan untuk mengatur ulang password akun Anda. Klik tautan di bawah ini (berlaku selama 1 jam):</p>
-                            <p><a href='$resetLink' style='padding:10px 16px;background:#e8182c;color:#fff;text-decoration:none;border-radius:6px;display:inline-block;'>Reset Password Sekarang</a></p>
-                            <p>Atau salin link ini ke browser: <br><small>$resetLink</small></p>
-                            <p>Jika Anda tidak merasa meminta reset password, abaikan email ini.</p>
-                        ";
-
-                        $mail->send();
-                        $emailTerkirim = true;
-                    } catch (Exception $e) {
-                        error_log("Gagal kirim email reset: " . $mail->ErrorInfo);
-                    }
+                $resetLink = $appUrl . '/auth/reset_password.php?token=' . rawurlencode($token);
+                if (!kirim_email_reset_brevo($email, (string) $user['nama'], $resetLink, $konfigurasiEmail)) {
+                    // Jangan tinggalkan token aktif yang tidak pernah diterima pengguna.
+                    $pdo->prepare('DELETE FROM password_resets WHERE email = ? AND token = ?')
+                        ->execute([$email, $token]);
                 }
             }
-
-            if ($emailTerkirim) {
-                $sukses = 'Tautan reset password telah dikirim ke email <b>' . e($email) . '</b>. Silakan cek kotak masuk atau folder spam.';
-            } else {
-                // Fallback jika di localhost belum pasang PHPMailer/SMTP
-                $sukses = 'Tautan reset password berhasil dibuat! (Mode Localhost tanpa SMTP): <br><a href="' . e($resetLink) . '" style="text-decoration:underline;font-weight:600;">Klik di sini untuk Reset Password</a>';
-            }
-        } else {
-            // Pesan netral demi keamanan (mencegah enumeration email)
-            $sukses = 'Jika email tersebut terdaftar dan aktif, tautan reset password telah dikirimkan.';
         }
+
+        // Pesan sama untuk email terdaftar maupun tidak, termasuk saat pengiriman gagal.
+        $sukses = 'Jika email tersebut terdaftar dan aktif, tautan reset password akan dikirimkan.';
     }
 }
 ?>
