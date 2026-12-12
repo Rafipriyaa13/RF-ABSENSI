@@ -5,10 +5,10 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 cek_role('manager');   // aktifkan setelah login selesai
 
-$pageTitle    = 'Kepegawaian';
+$pageTitle = 'Kepegawaian';
 $pageSubtitle = 'Kehadiran, kontrak, dan jadwal shift';
-$activeMenu   = 'kepegawaian';
-$topAction    = ['Tambah Data', '/manager/pegawai/tambah.php'];
+$activeMenu = 'kepegawaian';
+$topAction = ['Tambah Data', '/manager/pegawai/tambah.php'];
 
 // ---------- 1. Statistik ----------
 $total = $pdo->query("SELECT COUNT(*) FROM users WHERE status = 'aktif'")->fetchColumn();
@@ -32,9 +32,9 @@ $kontrak = $pdo->query("
 ")->fetchColumn();
 
 $stats = [
-    ['Total Karyawan',   $total],
-    ['Hadir Hari Ini',   $hadir],
-    ['Izin/Cuti',        $izin],
+    ['Total Karyawan', $total],
+    ['Hadir Hari Ini', $hadir],
+    ['Izin/Cuti', $izin],
     ['Kontrak Berakhir', $kontrak],
 ];
 
@@ -112,7 +112,14 @@ include __DIR__ . '/../../includes/Header.php';
     <div class="table-wrap">
         <table class="table cards">
             <thead>
-                <tr><th>ID</th><th>Nama</th><th>Jabatan</th><th>Kehadiran</th><th>Kontrak</th><th>Action</th></tr>
+                <tr>
+                    <th>ID</th>
+                    <th>Nama</th>
+                    <th>Jabatan</th>
+                    <th>Kehadiran</th>
+                    <th>Kontrak</th>
+                    <th>Action</th>
+                </tr>
             </thead>
             <tbody>
                 <?php foreach ($karyawan as $k):
@@ -147,7 +154,8 @@ include __DIR__ . '/../../includes/Header.php';
             <thead>
                 <tr>
                     <th>Jam Shift</th>
-                    <?php foreach ($hari as $h): ?><th><?= $h ?></th><?php endforeach; ?>
+                    <?php foreach ($hari as $h): ?>
+                        <th><?= $h ?></th><?php endforeach; ?>
                 </tr>
             </thead>
             <tbody>
@@ -159,7 +167,9 @@ include __DIR__ . '/../../includes/Header.php';
                     </tr>
                 <?php endforeach; ?>
                 <?php if (!$shift): ?>
-                    <tr><td colspan="6" class="empty">Belum ada data shift.</td></tr>
+                    <tr>
+                        <td colspan="6" class="empty">Belum ada data shift.</td>
+                    </tr>
                 <?php endif; ?>
             </tbody>
         </table>

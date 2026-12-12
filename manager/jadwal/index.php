@@ -95,6 +95,33 @@ function ambil_cuti(PDO $pdo, DateTimeImmutable $senin): array
     return $hasil;
 }
 
+// Rentang izin/cuti yang masih menunggu keputusan, untuk mengunci jadwal terkait.
+function ambil_izin_menunggu(PDO $pdo, DateTimeImmutable $senin): array
+{
+    $akhirMinggu = $senin->modify('+6 days');
+    $st = $pdo->prepare("
+        SELECT user_id, jenis, tanggal_mulai, tanggal_selesai
+        FROM izin_cuti
+        WHERE status_approval = 'menunggu'
+          AND tanggal_mulai <= ?
+          AND tanggal_selesai >= ?
+    ");
+    $st->execute([$akhirMinggu->format('Y-m-d'), $senin->format('Y-m-d')]);
+
+    $hasil = [];
+    foreach ($st->fetchAll() as $r) {
+        $mulai = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string)$r['tanggal_mulai'], 0, 10));
+        $selesai = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string)$r['tanggal_selesai'], 0, 10));
+        if (!$mulai || !$selesai) continue;
+        $awal = $mulai < $senin ? $senin : $mulai;
+        $akhir = $selesai > $akhirMinggu ? $akhirMinggu : $selesai;
+        for ($d = $awal; $d <= $akhir; $d = $d->modify('+1 day')) {
+            $hasil[(int)$r['user_id']][$d->format('Y-m-d')] = $r['jenis'];
+        }
+    }
+    return $hasil;
+}
+
 // Jadwal yang sudah memiliki absensi â†’ [id_pegawai => ['YYYY-MM-DD' => true]]
 function ambil_absensi(PDO $pdo, DateTimeImmutable $senin): array
 {
@@ -159,12 +186,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
         $errors[] = 'Jadwal minggu yang sudah lewat tidak bisa diubah.';
     }
 
+    // Kunci pegawai sebelum membaca permintaan aktif agar pengajuan baru/approval
+    // tidak masuk di tengah proses perubahan jadwal.
+    if (!$errors) {
+        try {
+            $pdo->beginTransaction();
+            $pdo->query("SELECT id FROM users WHERE status = 'aktif' ORDER BY id FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN);
+        } catch (PDOException $ex) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $errors[] = 'Jadwal gagal diproses. Silakan coba lagi.';
+            error_log('kunci jadwal gagal [' . $ex->getCode() . ']: ' . $ex->getMessage());
+        }
+    }
+
     // 2) Data pembanding dari database (jangan percaya kiriman form)
     $idPegawai = array_map('intval', $pdo->query("SELECT id FROM users WHERE status = 'aktif'")->fetchAll(PDO::FETCH_COLUMN));
     $idShift   = array_map('intval', $pdo->query("SELECT id FROM shift")->fetchAll(PDO::FETCH_COLUMN));
     $namaShiftPost = $pdo->query("SELECT id, nama_shift FROM shift ORDER BY id")->fetchAll(PDO::FETCH_KEY_PAIR);
     $jabatanPost = $pdo->query("SELECT id, jabatan FROM users WHERE status = 'aktif'")->fetchAll(PDO::FETCH_KEY_PAIR);
     $cutiPost  = ambil_cuti($pdo, $mingguPost);
+    $izinMenungguPost = ambil_izin_menunggu($pdo, $mingguPost);
     $absensiPost = ambil_absensi($pdo, $mingguPost);
     $tukarAktifPost = ambil_tukar_aktif($pdo, $mingguPost);
 
@@ -197,6 +238,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
                     }
                     if (isset($tukarAktifPost[$pid][$tgl])) {
                         $errors[] = 'Jadwal sedang diajukan untuk tukar shift, jadi tidak bisa diubah.';
+                        break 2;
+                    }
+                    if (isset($izinMenungguPost[$pid][$tgl])) {
+                        $errors[] = 'Jadwal sedang terkait pengajuan izin/cuti yang menunggu, jadi tidak bisa diubah.';
                         break 2;
                     }
                     if (isset($cutiPost[$pid][$tgl])) continue;   // sel cuti tidak disentuh
@@ -259,12 +304,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
         }
     }
 
+if ($errors && $pdo->inTransaction()) {
+    $pdo->rollBack();
+}
+
     // 4) Simpan dalam satu transaksi
     if (!$errors) {
         $idManager = (int)($_SESSION['user_id'] ?? 0);
         try {
-            $pdo->beginTransaction();
-
             $upd = $pdo->prepare("
                 UPDATE jadwal
                 SET shift_id = ?, status = ?, created_by = ?
@@ -328,6 +375,7 @@ $KETERANGAN_SHIFT = [
 $jadwal = ambil_jadwal($pdo, $senin);
 $prev   = ambil_jadwal($pdo, $senin->modify('-7 days'));
 $cuti   = ambil_cuti($pdo, $senin);
+$izinMenunggu = ambil_izin_menunggu($pdo, $senin);
 $absensi = ambil_absensi($pdo, $senin);
 $tukarAktif = ambil_tukar_aktif($pdo, $senin);
 
@@ -397,12 +445,14 @@ include __DIR__ . '/../../includes/Header.php'; ?>
             <article class="shift-item s-<?= e($s['id']) ?>">
                 <div class="top"><b><?= e('Shift ' . $s['nama']) ?></b><span><?= e($s['mulai']) ?> - <?= e($s['selesai']) ?></span></div>
                 <p><?= e($KETERANGAN_SHIFT[strtolower($s['nama'])] ?? '') ?></p>
-                <div class="act"><a class="btn-edit btn-sm" href="../shift/edit.php?id=<?= (int)$s['id'] ?>">Edit</a>
-                    <a class="btn-delete btn-sm" href="../shift/hapus.php?id=<?= (int)$s['id'] ?>">Hapus</a></div>
+                <div class="act">
+                    <a class="btn-edit btn-sm" href="../shift/edit.php?id=<?= (int)$s['id'] ?>">Edit</a>
+                    <a class="btn-delete btn-sm" href="../shift/hapus.php?id=<?= (int)$s['id'] ?>">Hapus</a>
+                </div>
             </article>
         <?php endforeach; ?>
     </div>
-    <p class="jd-legend"><b>Libur</b> = hari tidak masuk. <b>Cuti</b> (berikon gembok) berasal dari izin/cuti yang sudah disetujui. Jadwal lampau dan jadwal yang sudah memiliki absensi hanya bisa dilihat.</p>
+    <p class="jd-legend"><b>Libur</b> = hari tidak masuk. <b>Cuti</b> (gembok) sudah disetujui; <b>&#9719; menunggu</b> berarti ada pengajuan izin/cuti; <b>&#8644;</b> berarti jadwal sedang diajukan untuk tukar shift. Keduanya terkunci sampai keputusan dibuat.</p>
 </section>
 
 <!-- ============ Penjadwalan Mingguan ============ -->
@@ -473,6 +523,15 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                                             <?= e($labelCuti) ?>
                                         </span>
                                     </td>
+                                <?php elseif (isset($izinMenunggu[$p['id']][$tgl])):
+                                    $val = $jadwal[$p['id']][$i] ?? '';
+                                    $labelMenunggu = ucfirst($izinMenunggu[$p['id']][$tgl]);
+                                    $shiftRingkas = in_array($val, $kodeShift, true) ? $val : ''; ?>
+                                    <td>
+                                        <span class="lock jd-fixed jd-izin-pending" data-hari="<?= $i ?>" data-shift="<?= e($shiftRingkas) ?>" data-pos="<?= (int) $indeksJabatan[$p['jabatan_grup']] ?>" title="Pengajuan <?= e($labelMenunggu) ?> masih menunggu, jadwal tidak bisa diubah">
+                                            <span aria-hidden="true">&#9719;</span><?= e($labelMenunggu) ?> menunggu
+                                        </span>
+                                    </td>
                                 <?php elseif (isset($tukarAktif[$p['id']][$tgl])):
                                     $val = $jadwal[$p['id']][$i] ?? '';
                                     if ($val === 'libur') {
@@ -485,7 +544,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                                     $shiftRingkas = in_array($val, $kodeShift, true) ? $val : ''; ?>
                                     <td>
                                         <span class="lock jd-fixed jd-swap-lock" data-hari="<?= $i ?>" data-shift="<?= e($shiftRingkas) ?>" data-pos="<?= (int) $indeksJabatan[$p['jabatan_grup']] ?>" title="Permintaan tukar shift masih menunggu, jadwal tidak bisa diubah">
-                                            <span class="swap-icon" aria-hidden="true">⇄</span><?= e($labelJadwal) ?>
+                                            <span class="swap-icon" aria-hidden="true">&#8644;</span><?= e($labelJadwal) ?>
                                         </span>
                                     </td>
                                 <?php elseif ($tgl < $hariIni || isset($absensi[$p['id']][$tgl])):
@@ -647,7 +706,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
     });
     pick.addEventListener('change', function () {
         if (pick.value) window.location.href = 'index.php?minggu=' + encodeURIComponent(pick.value);
-    });
+    });                                            
 
     form.addEventListener('submit', function () { submitting = true; });
     window.addEventListener('beforeunload', function (e) {

@@ -46,6 +46,12 @@ $stJadwal = $pdo->prepare("
           WHERE ts.status IN ('menunggu_rekan', 'menunggu_manager')
             AND (ts.jadwal_pemohon = j.id OR ts.jadwal_rekan = j.id)
       )
+      AND NOT EXISTS (
+          SELECT 1 FROM izin_cuti i
+          WHERE i.user_id = j.user_id
+            AND i.status_approval IN ('menunggu', 'disetujui')
+            AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+      )
     ORDER BY j.tanggal ASC
 ");
 $stJadwal->execute([
@@ -64,6 +70,8 @@ $stJabatan = $pdo->prepare("
 ");
 $stJabatan->execute([$idPegawai]);
 $jabatanSaya = $stJabatan->fetchColumn();
+$jabatanSayaNormal = strtolower(trim((string)$jabatanSaya));
+if ($jabatanSayaNormal === 'kitchen') $jabatanSayaNormal = 'kitchen staff';
 
 $stRekan = $pdo->prepare("
     SELECT
@@ -80,7 +88,10 @@ $stRekan = $pdo->prepare("
     WHERE u.role = 'pegawai'
       AND u.status = 'aktif'
       AND u.id <> :uid_rekan
-      AND u.jabatan = :jabatanSaya
+      AND CASE
+            WHEN lower(trim(u.jabatan)) = 'kitchen' THEN 'kitchen staff'
+            ELSE lower(trim(u.jabatan))
+          END = :jabatanSaya
       AND (u.kontrak_selesai IS NULL OR u.kontrak_selesai >= jr.tanggal)
       AND jr.status = 'terjadwal'
       AND jr.tanggal BETWEEN :mulai AND :batas
@@ -90,6 +101,12 @@ $stRekan = $pdo->prepare("
           WHERE ts.status IN ('menunggu_rekan', 'menunggu_manager')
             AND (ts.jadwal_pemohon = jr.id OR ts.jadwal_rekan = jr.id)
       )
+      AND NOT EXISTS (
+          SELECT 1 FROM izin_cuti i
+          WHERE i.user_id = jr.user_id
+            AND i.status_approval IN ('menunggu', 'disetujui')
+            AND jr.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+      )
       AND EXISTS (
           SELECT 1
           FROM jadwal js
@@ -97,6 +114,12 @@ $stRekan = $pdo->prepare("
             AND js.tanggal = jr.tanggal
             AND js.status = 'terjadwal'
             AND js.shift_id <> jr.shift_id
+            AND NOT EXISTS (
+                SELECT 1 FROM izin_cuti i
+                WHERE i.user_id = js.user_id
+                  AND i.status_approval IN ('menunggu', 'disetujui')
+                  AND js.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+            )
             AND NOT EXISTS (
                 SELECT 1
                 FROM tukar_shift ts2
@@ -107,7 +130,7 @@ $stRekan = $pdo->prepare("
     ORDER BY u.nama ASC, u.id ASC, jr.tanggal ASC
 ");
 $stRekan->execute([
-    'jabatanSaya' => $jabatanSaya,
+    'jabatanSaya' => $jabatanSayaNormal,
     'uid_rekan' => $idPegawai,
     'uid_saya'  => $idPegawai,
     'mulai'     => $mulaiTanggal,

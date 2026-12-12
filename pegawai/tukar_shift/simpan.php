@@ -85,6 +85,24 @@ $batasTanggal = $hariIni->modify('+30 days')->format('Y-m-d');
 try {
     $pdo->beginTransaction();
 
+    // Kunci baris kedua pegawai dengan urutan konsisten agar sinkron dengan pengajuan izin/cuti.
+    $idUserPertama = min($idPegawai, $rekanId);
+    $idUserKedua = max($idPegawai, $rekanId);
+    $stLockUsers = $pdo->prepare("
+        SELECT id FROM users
+        WHERE id IN (:u1, :u2)
+        ORDER BY id ASC
+        FOR UPDATE
+    ");
+    $stLockUsers->execute(['u1' => $idUserPertama, 'u2' => $idUserKedua]);
+    if (count($stLockUsers->fetchAll(PDO::FETCH_COLUMN)) !== 2) {
+        $pdo->rollBack();
+        $_SESSION['flash_errors'] = ['Salah satu pegawai tidak lagi tersedia.'];
+        $_SESSION['flash_old'] = $oldInput;
+        header('Location: ' . $redirectUrl);
+        exit;
+    }
+
     // Kunci kedua baris jadwal berurutan berdasarkan id ASC untuk mencegah deadlock
     $idPertama = min($shiftSayaId, $shiftRekanId);
     $idKedua   = max($shiftSayaId, $shiftRekanId);
@@ -136,6 +154,10 @@ try {
     $stSaya = $pdo->prepare("SELECT jabatan FROM users WHERE id = :id");
     $stSaya->execute(['id' => $idPegawai]);
     $jabatanSaya = $stSaya->fetchColumn();
+    $jabatanSayaNormal = strtolower(trim((string)$jabatanSaya));
+    $jabatanRekanNormal = strtolower(trim((string)($rekanRow['jabatan'] ?? '')));
+    if ($jabatanSayaNormal === 'kitchen') $jabatanSayaNormal = 'kitchen staff';
+    if ($jabatanRekanNormal === 'kitchen') $jabatanRekanNormal = 'kitchen staff';
 
     if (!$rekanRow || $rekanRow['role'] !== 'pegawai' || $rekanRow['status'] !== 'aktif') {
         $errors[] = 'Rekan kerja tidak valid atau berstatus nonaktif.';
@@ -149,9 +171,9 @@ try {
     if (
         $rekanRow
         && (
-            trim((string) $jabatanSaya) === ''
-            || trim((string) ($rekanRow['jabatan'] ?? '')) === ''
-            || $jabatanSaya !== $rekanRow['jabatan']
+            $jabatanSayaNormal === ''
+            || $jabatanRekanNormal === ''
+            || $jabatanSayaNormal !== $jabatanRekanNormal
         )
     ) {
         $errors[] = 'Tukar shift hanya dapat diajukan dengan rekan yang memiliki jabatan sama.';
@@ -184,6 +206,26 @@ try {
         || $jadwalRekan['tanggal'] < $mulaiTanggal || $jadwalRekan['tanggal'] > $batasTanggal
     ) {
         $errors[] = 'Pengajuan tukar shift hanya berlaku untuk jadwal besok (H-1) hingga 30 hari ke depan.';
+    }
+
+    // Jangan tukar shift pada tanggal yang sedang memiliki pengajuan izin/cuti aktif.
+    $stIzinAktif = $pdo->prepare("
+        SELECT 1
+        FROM izin_cuti
+        WHERE user_id IN (:u1, :u2)
+          AND status_approval IN ('menunggu', 'disetujui')
+          AND tanggal_mulai <= :tanggal_a
+          AND tanggal_selesai >= :tanggal_b
+        LIMIT 1
+    ");
+    $stIzinAktif->execute([
+        'u1' => $idPegawai,
+        'u2' => $rekanId,
+        'tanggal_a' => $jadwalSaya['tanggal'],
+        'tanggal_b' => $jadwalSaya['tanggal'],
+    ]);
+    if ($stIzinAktif->fetchColumn()) {
+        $errors[] = 'Salah satu pegawai memiliki pengajuan izin/cuti aktif pada tanggal tersebut.';
     }
 
     // Cegah celah silang: pastikan kedua jadwal tidak terlibat pengajuan aktif lain

@@ -84,6 +84,22 @@ try {
         // Kunci kedua baris jadwal berurutan menurut id ASC untuk mencegah deadlock
         $jpId      = (int) $ts['jadwal_pemohon'];
         $jrId      = (int) $ts['jadwal_rekan'];
+        $u1 = min((int)$ts['pemohon_id'], (int)$ts['rekan_id']);
+        $u2 = max((int)$ts['pemohon_id'], (int)$ts['rekan_id']);
+        $stLockUsers = $pdo->prepare("
+            SELECT id FROM users
+            WHERE id IN (:u1, :u2)
+            ORDER BY id ASC
+            FOR UPDATE
+        ");
+        $stLockUsers->execute(['u1' => $u1, 'u2' => $u2]);
+        if (count($stLockUsers->fetchAll(PDO::FETCH_COLUMN)) !== 2) {
+            $pdo->rollBack();
+            $_SESSION['flash_errors'] = ['Salah satu pegawai tidak lagi tersedia.'];
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
         $idPertama = min($jpId, $jrId);
         $idKedua   = max($jpId, $jrId);
 
@@ -136,6 +152,24 @@ try {
                 && (int) $jadwalPemohon['shift_id'] === (int) $jadwalRekan['shift_id']
             ) {
                 $errors[] = 'Jenis shift kedua jadwal kini sama sehingga tidak dapat ditukar. Silakan tolak permintaan ini.';
+            }
+
+            $stIzinAktif = $pdo->prepare("
+                SELECT 1 FROM izin_cuti
+                WHERE user_id IN (:u1, :u2)
+                  AND status_approval IN ('menunggu', 'disetujui')
+                  AND tanggal_mulai <= :tanggal_a
+                  AND tanggal_selesai >= :tanggal_b
+                LIMIT 1
+            ");
+            $stIzinAktif->execute([
+                'u1' => (int)$ts['pemohon_id'],
+                'u2' => (int)$ts['rekan_id'],
+                'tanggal_a' => $jadwalPemohon['tanggal'],
+                'tanggal_b' => $jadwalPemohon['tanggal'],
+            ]);
+            if ($stIzinAktif->fetchColumn()) {
+                $errors[] = 'Salah satu pegawai memiliki pengajuan izin/cuti aktif pada tanggal tersebut. Silakan tolak permintaan tukar shift.';
             }
 
             if ($jadwalPemohon['tanggal'] < $mulaiTanggal || $jadwalRekan['tanggal'] < $mulaiTanggal) {

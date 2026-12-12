@@ -27,10 +27,11 @@ $st = $pdo->prepare("
         i.status_approval AS status, 
         i.alasan, 
         i.lampiran,
+        i.diajukan_pada,
         i.alasan_penolakan AS catatan
     FROM izin_cuti i
     WHERE i.user_id = ?
-    ORDER BY i.id DESC
+    ORDER BY i.diajukan_pada DESC NULLS LAST, i.id DESC
 ");
 $st->execute([$idPegawai]);
 $pengajuan = $st->fetchAll() ?: [];
@@ -172,6 +173,9 @@ include __DIR__ . '/../../includes/Header.php';
                 <?php foreach ($pengajuan as $p):
                     $a = new DateTimeImmutable($p['mulai']);
                     $b = new DateTimeImmutable($p['selesai']);
+                    $diajukanPada = !empty($p['diajukan_pada'])
+                        ? (new DateTimeImmutable($p['diajukan_pada']))->format('d/m/Y H:i')
+                        : 'Waktu pengajuan lama tidak tercatat';
                     $durasi = $a->diff($b)->days + 1;
                     $fmt = fn($d) => $d->format('j') . ' ' . $BULAN[(int)$d->format('n')];
                     $periode = $durasi > 1
@@ -185,6 +189,7 @@ include __DIR__ . '/../../includes/Header.php';
                         </div>
 
                         <p class="pj-row"><?= $svg('cal') ?><span><?= e($periode) ?> (<?= $durasi ?> hari)</span></p>
+                        <p class="pj-row"><span>Diajukan: <?= e($diajukanPada) ?></span></p>
                         <p class="pj-row"><?= $svg('note') ?><span>Alasan: <?= e($p['alasan']) ?></span></p>
 
                         <?php if (!empty($p['lampiran'])): ?>

@@ -3,6 +3,8 @@
 // CSS ada di assets/css/style.css, JS ada di assets/js/app.js
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../includes/Auth.php';
+cek_role('manager');   // aktifkan setelah login selesai
 
 $pageTitle = 'Riwayat Absensi';
 $pageSubtitle = 'Daftar pegawai yang sudah melakukan absensi';

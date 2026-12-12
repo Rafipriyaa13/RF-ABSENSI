@@ -34,31 +34,215 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($status === 'ditolak' && $alasan === '') {
         set_flash('error', 'Alasan penolakan wajib diisi.');
     } else {
-        $approver_id = $_SESSION['user_id'] ?? 5;
         try {
-            $stmt = $pdo->prepare("
-                UPDATE izin_cuti 
-                SET status_approval = :status, 
-                    approved_by = :approver,
-                    alasan_penolakan = :alasan
-                WHERE id = :id AND status_approval = 'menunggu'
+            $pdo->beginTransaction();
+            $stPengajuan = $pdo->prepare("
+                SELECT id, user_id, jenis, tanggal_mulai, tanggal_selesai, status_approval
+                FROM izin_cuti
+                WHERE id = :id
+                FOR UPDATE
             ");
-            $stmt->execute([
-                ':status' => $status,
-                ':approver' => $approver_id,
-                ':alasan' => $status === 'ditolak' ? $alasan : null,
-                ':id' => $izin_id
-            ]);
+            $stPengajuan->execute(['id' => $izin_id]);
+            $pengajuan = $stPengajuan->fetch(PDO::FETCH_ASSOC);
 
-            if ($stmt->rowCount() > 0) {
-                $pesan = $status === 'ditolak'
-                    ? 'Pengajuan berhasil ditolak. (Alasan: ' . $alasan . ')'
-                    : 'Pengajuan berhasil disetujui.';
-                set_flash('sukses', $pesan);
-            } else {
+            if (!$pengajuan || $pengajuan['status_approval'] !== 'menunggu') {
+                $pdo->rollBack();
                 set_flash('error', 'Pengajuan tidak ditemukan atau sudah diproses sebelumnya.');
+            } else {
+                $stKunciPegawai = $pdo->prepare('SELECT id FROM users WHERE id = :id FOR UPDATE');
+                $stKunciPegawai->execute(['id' => (int)$pengajuan['user_id']]);
+                if (!$stKunciPegawai->fetchColumn()) {
+                    $pdo->rollBack();
+                    set_flash('error', 'Pegawai pengaju tidak ditemukan.');
+                } else {
+                    $alasanGagal = null;
+                    if ($status === 'disetujui') {
+                        $stTumpangTindih = $pdo->prepare("
+                            SELECT 1
+                            FROM izin_cuti
+                            WHERE user_id = :user_id
+                              AND id <> :id
+                              AND status_approval IN ('menunggu', 'disetujui')
+                              AND tanggal_mulai <= :selesai
+                              AND tanggal_selesai >= :mulai
+                            LIMIT 1
+                        ");
+                        $stTumpangTindih->execute([
+                            'user_id' => (int)$pengajuan['user_id'],
+                            'id' => $izin_id,
+                            'mulai' => $pengajuan['tanggal_mulai'],
+                            'selesai' => $pengajuan['tanggal_selesai'],
+                        ]);
+                        if ($stTumpangTindih->fetchColumn()) {
+                            $alasanGagal = 'Pengajuan bertumpang tindih dengan izin/cuti aktif lain dan tidak dapat disetujui.';
+                        }
+
+                        $stTukarAktif = $pdo->prepare("
+                            SELECT 1
+                            FROM tukar_shift ts
+                            JOIN jadwal jp ON jp.id = ts.jadwal_pemohon
+                            JOIN jadwal jr ON jr.id = ts.jadwal_rekan
+                            WHERE ts.status IN ('menunggu_rekan', 'menunggu_manager')
+                              AND ((jp.user_id = :user_a AND jp.tanggal > CURRENT_DATE AND jp.tanggal BETWEEN :mulai_a AND :selesai_a)
+                                OR (jr.user_id = :user_b AND jr.tanggal > CURRENT_DATE AND jr.tanggal BETWEEN :mulai_b AND :selesai_b))
+                            LIMIT 1
+                        ");
+                        $stTukarAktif->execute([
+                            'user_a' => (int)$pengajuan['user_id'],
+                            'user_b' => (int)$pengajuan['user_id'],
+                            'mulai_a' => $pengajuan['tanggal_mulai'],
+                            'selesai_a' => $pengajuan['tanggal_selesai'],
+                            'mulai_b' => $pengajuan['tanggal_mulai'],
+                            'selesai_b' => $pengajuan['tanggal_selesai'],
+                        ]);
+                        if ($alasanGagal === null && $stTukarAktif->fetchColumn()) {
+                            $alasanGagal = 'Pengajuan tidak dapat disetujui karena tanggalnya masih terlibat dalam tukar shift aktif. Selesaikan tukar shift terlebih dahulu.';
+                        }
+
+                        // Pastikan pegawai yang tidak masuk tidak membuat shift terkait
+                        // turun di bawah komposisi minimum yang ditetapkan.
+                        if ($alasanGagal === null) {
+                            $stJadwalTarget = $pdo->prepare("
+                                SELECT DISTINCT j.tanggal, j.shift_id, s.nama_shift
+                                FROM jadwal j
+                                JOIN shift s ON s.id = j.shift_id
+                                WHERE j.user_id = :user_id
+                                  AND j.tanggal BETWEEN :mulai AND :selesai
+                                  AND j.status = 'terjadwal'
+                                  AND j.shift_id IS NOT NULL
+                            ");
+                            $stJadwalTarget->execute([
+                                'user_id' => (int)$pengajuan['user_id'],
+                                'mulai' => $pengajuan['tanggal_mulai'],
+                                'selesai' => $pengajuan['tanggal_selesai'],
+                            ]);
+                            $jadwalTerdampak = $stJadwalTarget->fetchAll(PDO::FETCH_ASSOC);
+
+                            $stKomposisi = $pdo->prepare("
+                                SELECT j.tanggal, j.shift_id, lower(trim(u.jabatan)) AS jabatan, COUNT(*) AS jumlah
+                                FROM jadwal j
+                                JOIN users u ON u.id = j.user_id
+                                WHERE j.tanggal BETWEEN :mulai AND :selesai
+                                  AND j.status = 'terjadwal'
+                                  AND j.shift_id IS NOT NULL
+                                  AND u.status = 'aktif'
+                                  AND j.user_id <> :user_id
+                                  AND NOT EXISTS (
+                                      SELECT 1 FROM izin_cuti ic
+                                      WHERE ic.user_id = j.user_id
+                                        AND ic.status_approval = 'disetujui'
+                                        AND j.tanggal BETWEEN ic.tanggal_mulai AND ic.tanggal_selesai
+                                  )
+                                GROUP BY j.tanggal, j.shift_id, lower(trim(u.jabatan))
+                            ");
+                            $stKomposisi->execute([
+                                'mulai' => $pengajuan['tanggal_mulai'],
+                                'selesai' => $pengajuan['tanggal_selesai'],
+                                'user_id' => (int)$pengajuan['user_id'],
+                            ]);
+                            $jumlahPerShift = [];
+                            foreach ($stKomposisi->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                                $role = $r['jabatan'] === 'kitchen' ? 'kitchen staff' : $r['jabatan'];
+                                $jumlahPerShift[substr((string)$r['tanggal'], 0, 10)][(int)$r['shift_id']][$role] = (int)$r['jumlah'];
+                            }
+
+                            $minimumShift = ['crew' => 1, 'cashier' => 1, 'kitchen staff' => 2];
+                            foreach ($jadwalTerdampak as $j) {
+                                $tanggal = substr((string)$j['tanggal'], 0, 10);
+                                $shiftId = (int)$j['shift_id'];
+                                foreach ($minimumShift as $role => $minimal) {
+                                    $jumlah = $jumlahPerShift[$tanggal][$shiftId][$role] ?? 0;
+                                    if ($jumlah < $minimal) {
+                                        $namaRole = $role === 'kitchen staff' ? 'Kitchen Staff' : ucfirst($role);
+                                        $alasanGagal = 'Tidak dapat disetujui: Shift ' . $j['nama_shift'] . ' tanggal ' . $tanggal
+                                            . ' akan kekurangan ' . $namaRole . ' (minimal ' . $minimal . ' orang).';
+                                        break 2;
+                                    }
+                                }
+                            }
+                        }
+
+                        if ($alasanGagal === null && $pengajuan['jenis'] === 'cuti') {
+                            $tahun = (int)substr((string)$pengajuan['tanggal_mulai'], 0, 4);
+                            $awalTahun = sprintf('%04d-01-01', $tahun);
+                            $awalTahunBerikut = sprintf('%04d-01-01', $tahun + 1);
+                            $stCutiLain = $pdo->prepare("
+                                SELECT COUNT(DISTINCT j.tanggal)
+                                FROM jadwal j
+                                JOIN izin_cuti i
+                                  ON i.user_id = j.user_id
+                                 AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+                                WHERE j.user_id = :user_id
+                                  AND i.id <> :izin_id
+                                  AND i.jenis = 'cuti'
+                                  AND i.status_approval IN ('menunggu', 'disetujui')
+                                  AND j.status = 'terjadwal'
+                                  AND j.shift_id IS NOT NULL
+                                  AND j.tanggal >= :awal_tahun
+                                  AND j.tanggal < :awal_tahun_berikut
+                            ");
+                            $stCutiLain->execute([
+                                'user_id' => (int)$pengajuan['user_id'],
+                                'izin_id' => $izin_id,
+                                'awal_tahun' => $awalTahun,
+                                'awal_tahun_berikut' => $awalTahunBerikut,
+                            ]);
+                            $cutiTerpakai = (int)$stCutiLain->fetchColumn();
+
+                            $stHariCuti = $pdo->prepare("
+                                SELECT COUNT(*)
+                                FROM jadwal
+                                WHERE user_id = :user_id
+                                  AND tanggal BETWEEN :mulai AND :selesai
+                                  AND status = 'terjadwal'
+                                  AND shift_id IS NOT NULL
+                            ");
+                            $stHariCuti->execute([
+                                'user_id' => (int)$pengajuan['user_id'],
+                                'mulai' => $pengajuan['tanggal_mulai'],
+                                'selesai' => $pengajuan['tanggal_selesai'],
+                            ]);
+                            $hariCutiDiminta = (int)$stHariCuti->fetchColumn();
+                            if ($hariCutiDiminta === 0) {
+                                $alasanGagal = 'Cuti tidak dapat disetujui karena tidak ada jadwal masuk pada tanggal tersebut.';
+                            } elseif ($cutiTerpakai + $hariCutiDiminta > 12) {
+                                $alasanGagal = 'Cuti tidak dapat disetujui karena kuota cuti pegawai tidak mencukupi.';
+                            }
+                        }
+                    }
+
+                    if ($alasanGagal !== null) {
+                        $pdo->rollBack();
+                        set_flash('error', $alasanGagal);
+                    } else {
+                        $stmt = $pdo->prepare("
+                            UPDATE izin_cuti
+                            SET status_approval = :status,
+                                approved_by = :approver,
+                                alasan_penolakan = :alasan
+                            WHERE id = :id AND status_approval = 'menunggu'
+                        ");
+                        $stmt->execute([
+                            ':status' => $status,
+                            ':approver' => (int)($_SESSION['user_id'] ?? 0),
+                            ':alasan' => $status === 'ditolak' ? $alasan : null,
+                            ':id' => $izin_id,
+                        ]);
+                        if ($stmt->rowCount() === 1) {
+                            $pdo->commit();
+                            $pesan = $status === 'ditolak'
+                                ? 'Pengajuan berhasil ditolak. (Alasan: ' . $alasan . ')'
+                                : 'Pengajuan berhasil disetujui.';
+                            set_flash('sukses', $pesan);
+                        } else {
+                            $pdo->rollBack();
+                            set_flash('error', 'Pengajuan tidak ditemukan atau sudah diproses sebelumnya.');
+                        }
+                    }
+                }
             }
         } catch (PDOException $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('Approval izin gagal: ' . $e->getMessage());
             set_flash('error', 'Gagal memproses data pengajuan.');
         }
@@ -85,6 +269,7 @@ $sql = "
         i.alasan,
         i.lampiran,
         i.alasan_penolakan,
+        i.diajukan_pada,
         TO_CHAR(i.tanggal_mulai, 'YYYY-MM-DD') AS mulai,
         TO_CHAR(i.tanggal_selesai, 'YYYY-MM-DD') AS selesai,
         i.status_approval AS status
@@ -109,7 +294,9 @@ if (count($where) > 0) {
     $sql .= " WHERE " . implode(" AND ", $where);
 }
 
-$sql .= " ORDER BY CASE WHEN i.status_approval = 'menunggu' THEN 1 ELSE 2 END, i.tanggal_mulai DESC LIMIT $limit OFFSET $offset";
+$sql .= " ORDER BY CASE WHEN i.status_approval = 'menunggu' THEN 1 ELSE 2 END,
+    CASE WHEN i.status_approval = 'menunggu' THEN i.diajukan_pada END ASC NULLS FIRST,
+    i.diajukan_pada DESC NULLS LAST, i.id DESC LIMIT $limit OFFSET $offset";
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -182,6 +369,7 @@ include __DIR__ . '/../../includes/Header.php';
             <thead>
                 <tr>
                     <th>Pegawai</th>
+                    <th>Diajukan</th>
                     <th>Jenis</th>
                     <th>Periode</th>
                     <th>Alasan</th>
@@ -197,12 +385,16 @@ include __DIR__ . '/../../includes/Header.php';
                         $tgl_mulai = new DateTime($row['mulai']);
                         $tgl_selesai = new DateTime($row['selesai']);
                         $durasi = $tgl_mulai->diff($tgl_selesai)->days + 1;
+                        $diajukanPada = !empty($row['diajukan_pada'])
+                            ? (new DateTimeImmutable($row['diajukan_pada']))->format('d/m/Y H:i')
+                            : 'Waktu pengajuan lama tidak tercatat';
                         ?>
                         <tr class="iz-row">
                             <td data-label="Pegawai">
                                 <span class="strong"><?= e($row['nama']) ?></span><br>
                                 <small class="muted"><?= e($row['kode']) ?> · <?= e($row['jabatan']) ?></small>
                             </td>
+                            <td data-label="Diajukan"><?= e($diajukanPada) ?></td>
                             <td data-label="Jenis"><?= ucfirst(e($row['jenis'])) ?></td>
                             <td data-label="Periode">
                                 <?php if ($row['mulai'] === $row['selesai']): ?>
@@ -262,7 +454,7 @@ include __DIR__ . '/../../includes/Header.php';
                     <?php endforeach; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="8" class="empty" style="text-align:center;">Tidak ada pengajuan yang sesuai dengan
+                        <td colspan="9" class="empty" style="text-align:center;">Tidak ada pengajuan yang sesuai dengan
                             filter.</td>
                     </tr>
                 <?php endif; ?>

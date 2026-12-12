@@ -17,7 +17,8 @@ if ($idPegawai <= 0) {
 $jenis = $_POST['jenis'] ?? '';
 $tanggalMulai = $_POST['tanggal_mulai'] ?? '';
 $tanggalSelesai = $_POST['tanggal_selesai'] ?? '';
-$alasan = trim($_POST['alasan'] ?? '');
+$alasanInput = $_POST['alasan'] ?? '';
+$alasan = is_string($alasanInput) ? trim($alasanInput) : '';
 
 $namaFileSimpan = null;
 
@@ -51,6 +52,57 @@ if (
     exit;
 }
 
+$panjangAlasan = preg_match_all('/./us', $alasan);
+if ($alasan === '' || $panjangAlasan === false || $panjangAlasan > 500) {
+    $_SESSION['old_izin'] = [
+        'jenis' => $jenis,
+        'tanggal_mulai' => $tanggalMulai,
+        'tanggal_selesai' => $tanggalSelesai,
+        'alasan' => $alasan,
+    ];
+    set_flash('danger', 'Alasan wajib diisi dan maksimal 500 karakter.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+}
+
+// Izin dan sakit boleh diajukan pada hari H, tetapi tidak untuk tanggal lampau.
+if (in_array($jenis, ['izin', 'sakit'], true) && $mulai < new DateTimeImmutable('today')) {
+    $_SESSION['old_izin'] = $_POST;
+    set_flash('danger', 'Izin atau sakit tidak dapat diajukan untuk tanggal yang sudah lewat.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+}
+
+$oldForm = [
+    'jenis' => $jenis,
+    'tanggal_mulai' => $tanggalMulai,
+    'tanggal_selesai' => $tanggalSelesai,
+    'alasan' => $alasan,
+];
+$gagalPengajuan = function (string $pesan) use ($pdo, $oldForm): void {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    $_SESSION['old_izin'] = $oldForm;
+    set_flash('danger', $pesan);
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+};
+
+// Serialisasi perubahan izin/cuti dengan perubahan jadwal dan pengajuan tukar shift.
+try {
+    $pdo->beginTransaction();
+    $stKunciPegawai = $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE');
+    $stKunciPegawai->execute([$idPegawai]);
+    if (!$stKunciPegawai->fetchColumn()) {
+        $gagalPengajuan('Akun pegawai tidak ditemukan.');
+    }
+} catch (PDOException $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    error_log('Gagal mengunci pengajuan izin/cuti: ' . $e->getMessage());
+    set_flash('danger', 'Pengajuan gagal diproses. Silakan coba lagi.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
+}
+
 // Pengecekan untuk pengajuan tidak boleh duplikat ditanggal sama
 $st = $pdo->prepare("
     SELECT 1
@@ -64,10 +116,29 @@ $st = $pdo->prepare("
 $st->execute([$idPegawai, $tanggalSelesai, $tanggalMulai]);
 
 if ($st->fetchColumn()) {
-    $_SESSION['old_izin'] = $_POST;
-    set_flash('danger', 'Tanggal tersebut sudah memiliki pengajuan aktif.');
-    header('Location: /pegawai/izin_cuti/ajukan.php');
-    exit;
+    $gagalPengajuan('Tanggal tersebut sudah memiliki pengajuan aktif.');
+}
+
+// Jangan ajukan izin/cuti pada tanggal yang sedang terlibat dalam tukar shift aktif.
+$st = $pdo->prepare("
+    SELECT 1
+    FROM tukar_shift ts
+    JOIN jadwal jp ON jp.id = ts.jadwal_pemohon
+    JOIN jadwal jr ON jr.id = ts.jadwal_rekan
+    WHERE ts.status IN ('menunggu_rekan', 'menunggu_manager')
+      AND ((jp.user_id = :user_id AND jp.tanggal > CURRENT_DATE AND jp.tanggal BETWEEN :mulai_a AND :selesai_a)
+        OR (jr.user_id = :user_id AND jr.tanggal > CURRENT_DATE AND jr.tanggal BETWEEN :mulai_b AND :selesai_b))
+    LIMIT 1
+");
+$st->execute([
+    'user_id' => $idPegawai,
+    'mulai_a' => $tanggalMulai,
+    'selesai_a' => $tanggalSelesai,
+    'mulai_b' => $tanggalMulai,
+    'selesai_b' => $tanggalSelesai,
+]);
+if ($st->fetchColumn()) {
+    $gagalPengajuan('Tanggal pengajuan sedang terlibat dalam tukar shift yang masih menunggu.');
 }
 
 // Pengecekan apakah kuota cuti mencukupi
@@ -108,29 +179,17 @@ $tahunIni = (int) date('Y');
 if ($jenis === 'cuti') {
     $batasH7 = (new DateTimeImmutable('today'))->modify('+7 days')->format('Y-m-d');
     if ($tanggalMulai < $batasH7) {
-        $_SESSION['old_izin'] = $_POST;
-        set_flash('danger', 'Cuti harus diajukan minimal 7 hari sebelumnya.');
-        header('Location: /pegawai/izin_cuti/ajukan.php');
-        exit;
+        $gagalPengajuan('Cuti harus diajukan minimal 7 hari sebelumnya.');
     }
 
     if ($tahunMulai !== $tahunIni || $tahunSelesai !== $tahunIni) {
-        $_SESSION['old_izin'] = $_POST;
-        set_flash('danger', 'Cuti hanya dapat diajukan untuk tahun ini.');
-        header('Location: ' . $_SERVER['HTTP_REFERER']);
-        exit;
+        $gagalPengajuan('Cuti hanya dapat diajukan untuk tahun ini.');
     }
     if ($hariDiminta === 0) {
-        $_SESSION['old_izin'] = $_POST;
-        set_flash('danger', 'Tidak ada jadwal masuk pada tanggal cuti yang dipilih.');
-        header('Location: ' . $_SERVER['HTTP_REFERER']);
-        exit;
+        $gagalPengajuan('Tidak ada jadwal masuk pada tanggal cuti yang dipilih.');
     }
     if ($jumlahCuti + $hariDiminta > 12) {
-        $_SESSION['old_izin'] = $_POST;
-        set_flash('danger', 'Sisa kuota cuti tidak mencukupi.');
-        header('Location: ' . $_SERVER['HTTP_REFERER']);
-        exit;
+        $gagalPengajuan('Sisa kuota cuti tidak mencukupi.');
     }
 }
 
@@ -140,19 +199,12 @@ if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] !== UPLOAD_ERR_NO
 
     // 1. Cek error bawaan PHP
     if ($file['error'] !== UPLOAD_ERR_OK) {
-        $_SESSION['old_izin'] = $_POST;
-        // Pastikan fungsi set_flash sesuai dengan yang ada di Functions.php kamu
-        set_flash('danger', 'Gagal mengunggah file (Kode error: ' . $file['error'] . ').');
-        header('Location: ' . $_SERVER['HTTP_REFERER']);
-        exit;
+        $gagalPengajuan('Gagal mengunggah file (Kode error: ' . $file['error'] . ').');
     }
 
     // 2. Validasi ukuran (maks 2MB)
     if ($file['size'] > 2 * 1024 * 1024) {
-        $_SESSION['old_izin'] = $_POST;
-        set_flash('danger', 'Ukuran foto/dokumen maksimal 2 MB.');
-        header('Location: ' . $_SERVER['HTTP_REFERER']);
-        exit;
+        $gagalPengajuan('Ukuran foto/dokumen maksimal 2 MB.');
     }
 
     // 3. Validasi tipe MIME asli file (lebih aman daripada cek ekstensi saja)
@@ -165,10 +217,7 @@ if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] !== UPLOAD_ERR_NO
     ];
 
     if (!isset($allowed[$mimeAsli])) {
-        $_SESSION['old_izin'] = $_POST;
-        set_flash('danger', 'Format file tidak didukung. Gunakan JPG, PNG, atau PDF.');
-        header('Location: ' . $_SERVER['HTTP_REFERER']);
-        exit;
+        $gagalPengajuan('Format file tidak didukung. Gunakan JPG, PNG, atau PDF.');
     }
 
     // 4. Siapkan folder tujuan upload
@@ -183,16 +232,10 @@ if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] !== UPLOAD_ERR_NO
     $tujuan = $folderUpload . $namaFileSimpan;
 
     if (!move_uploaded_file($file['tmp_name'], $tujuan)) {
-        $_SESSION['old_izin'] = $_POST;
-        set_flash('danger', 'Gagal memindahkan file ke folder server. Cek izin folder (permission).');
-        header('Location: ' . $_SERVER['HTTP_REFERER']);
-        exit;
+        $gagalPengajuan('Gagal memindahkan file ke folder server. Cek izin folder (permission).');
     }
 } elseif ($jenis === 'sakit') {
-    $_SESSION['old_izin'] = $_POST;
-    set_flash('danger', 'Pengajuan sakit wajib melampirkan surat dokter.');
-    header('Location: ' . $_SERVER['HTTP_REFERER']);
-    exit;
+    $gagalPengajuan('Pengajuan sakit wajib melampirkan surat dokter.');
 }
 
 // 6. Simpan ke database (Sesuai struktur tabel izin_cuti)
@@ -202,14 +245,20 @@ try {
         VALUES (?, ?, ?, ?, ?, ?, 'menunggu')
     ");
     $stmt->execute([$idPegawai, $jenis, $tanggalMulai, $tanggalSelesai, $alasan, $namaFileSimpan]);
+    $pdo->commit();
 
     set_flash('success', 'Pengajuan berhasil dikirim!');
-    header('Location: ' . $_SERVER['HTTP_REFERER']);
+    header('Location: /pegawai/izin_cuti/ajukan.php');
     exit;
 } catch (PDOException $e) {
-    // Hapus file jika gagal insert ke database
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    error_log('Gagal menyimpan pengajuan izin/cuti: ' . $e->getMessage());
+
     if ($namaFileSimpan && file_exists(__DIR__ . '/../../uploads/izin/' . $namaFileSimpan)) {
         unlink(__DIR__ . '/../../uploads/izin/' . $namaFileSimpan);
     }
-    die('Database Error: ' . $e->getMessage());
+
+    set_flash('danger', 'Pengajuan gagal disimpan. Silakan coba lagi.');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
+    exit;
 }

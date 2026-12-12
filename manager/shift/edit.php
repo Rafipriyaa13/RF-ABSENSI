@@ -31,13 +31,20 @@ if (!$shift) {
     exit;
 }
 
+$stJadwalTerkait = $pdo->prepare('SELECT COUNT(*) FROM jadwal WHERE shift_id = ?');
+$stJadwalTerkait->execute([$id]);
+$jumlahJadwalTerkait = (int) $stJadwalTerkait->fetchColumn();
+$shiftSudahDipakai = $jumlahJadwalTerkait > 0;
+
 $old = [
     'nama' => $shift['nama_shift'],
     'mulai' => $shift['jam_mulai'],
     'selesai' => $shift['jam_selesai']
 ];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $shiftSudahDipakai) {
+    $errors[] = 'Shift tidak bisa diedit karena sudah dipakai di ' . $jumlahJadwalTerkait . ' jadwal.';
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($old as $k => $_) {
         $old[$k] = trim($_POST[$k] ?? $old[$k]);
     }
@@ -112,6 +119,12 @@ include __DIR__ . '/../../includes/Header.php'; ?>
 
 <div style="max-width: 760px">
     <form method="post" action="" class="card form" autocomplete="off">
+        <?php if ($shiftSudahDipakai): ?>
+            <div class="alert alert-error" role="alert">
+                Shift ini tidak bisa diedit karena sudah dipakai di <?= $jumlahJadwalTerkait ?> jadwal.
+                Buat shift baru jika ingin memakai jam kerja yang berbeda.
+            </div>
+        <?php endif; ?>
         <?php if (!empty($errors)): ?>
             <ul class="form-errors">
                 <?php foreach ($errors as $err): ?>
@@ -128,6 +141,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                 <div class="field">
                     <label for="nama">Nama Shift</label>
                     <input type="text" id="nama" name="nama" maxlength="20" value="<?= e($old['nama']) ?>" required
+                        <?= $shiftSudahDipakai ? 'disabled' : '' ?>
                         autofocus>
                 </div>
             </div>
@@ -143,11 +157,13 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                 <div class="grid2">
                     <div class="field">
                         <label for="mulai">Jam Mulai</label>
-                        <input type="time" id="mulai" name="mulai" value="<?= e($old['mulai']) ?>" required>
+                        <input type="time" id="mulai" name="mulai" value="<?= e($old['mulai']) ?>" required
+                            <?= $shiftSudahDipakai ? 'disabled' : '' ?>>
                     </div>
                     <div class="field">
                         <label for="selesai">Jam Selesai</label>
-                        <input type="time" id="selesai" name="selesai" value="<?= e($old['selesai']) ?>" required>
+                        <input type="time" id="selesai" name="selesai" value="<?= e($old['selesai']) ?>" required
+                            <?= $shiftSudahDipakai ? 'disabled' : '' ?>>
                     </div>
                 </div>
                 <p class="hint" id="durasi" aria-live="polite"></p>
@@ -155,9 +171,10 @@ include __DIR__ . '/../../includes/Header.php'; ?>
         </section>
 
         <div class="form-actions">
-            <a class="btn-delete" href="hapus.php?kode=<?= urlencode($id) ?>" style="margin-right:auto">Hapus</a>
             <a class="btn-ghost" href="../jadwal/index.php">Batal</a>
-            <button type="submit" class="btn">Simpan Perubahan</button>
+            <?php if (!$shiftSudahDipakai): ?>
+                <button type="submit" class="btn">Simpan Perubahan</button>
+            <?php endif; ?>
         </div>
     </form>
 </div>

@@ -55,6 +55,7 @@ CREATE TABLE izin_cuti (
     id               SERIAL PRIMARY KEY,
     user_id          INT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     approved_by      INT  REFERENCES users(id),     -- NULL selama masih menunggu
+    diajukan_pada    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     jenis            VARCHAR(10) NOT NULL CHECK (jenis IN ('izin', 'sakit', 'cuti')),
     tanggal_mulai    DATE NOT NULL,
     tanggal_selesai  DATE NOT NULL,

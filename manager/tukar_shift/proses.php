@@ -94,6 +94,24 @@ try {
         $pemohonId = (int) $ts['pemohon_id'];
         $rekanId   = (int) $ts['rekan_id'];
 
+        // Sinkronkan keputusan tukar dengan pengajuan izin/cuti kedua pegawai.
+        $stLockUsers = $pdo->prepare("
+            SELECT id FROM users
+            WHERE id IN (:u1, :u2)
+            ORDER BY id ASC
+            FOR UPDATE
+        ");
+        $stLockUsers->execute([
+            'u1' => min($pemohonId, $rekanId),
+            'u2' => max($pemohonId, $rekanId),
+        ]);
+        if (count($stLockUsers->fetchAll(PDO::FETCH_COLUMN)) !== 2) {
+            $pdo->rollBack();
+            $_SESSION['flash_errors'] = ['Salah satu pegawai tidak lagi tersedia.'];
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
         // Kunci kedua baris jadwal urut id ASC untuk mencegah deadlock
         $stLock = $pdo->prepare("
             SELECT id, user_id, shift_id, tanggal, status
@@ -159,11 +177,15 @@ try {
             if ($uPemohon && $uRekan) {
                 $jabatanPemohon = trim((string) ($uPemohon['jabatan'] ?? ''));
                 $jabatanRekan = trim((string) ($uRekan['jabatan'] ?? ''));
+                $jabatanPemohonNormal = strtolower($jabatanPemohon);
+                $jabatanRekanNormal = strtolower($jabatanRekan);
+                if ($jabatanPemohonNormal === 'kitchen') $jabatanPemohonNormal = 'kitchen staff';
+                if ($jabatanRekanNormal === 'kitchen') $jabatanRekanNormal = 'kitchen staff';
 
                 if (
-                    $jabatanPemohon === ''
-                    || $jabatanRekan === ''
-                    || $jabatanPemohon !== $jabatanRekan
+                    $jabatanPemohonNormal === ''
+                    || $jabatanRekanNormal === ''
+                    || $jabatanPemohonNormal !== $jabatanRekanNormal
                 ) {
                     $errors[] = 'Jabatan kedua pegawai berbeda. Pertukaran shift tidak dapat disetujui.';
                 }
@@ -183,6 +205,24 @@ try {
                 && (int) $jadwalPemohon['shift_id'] === (int) $jadwalRekan['shift_id']
             ) {
                 $errors[] = 'Jenis shift kedua jadwal sudah sama. Silakan tolak permintaan ini.';
+            }
+
+            $stIzinAktif = $pdo->prepare("
+                SELECT 1 FROM izin_cuti
+                WHERE user_id IN (:u1, :u2)
+                  AND status_approval IN ('menunggu', 'disetujui')
+                  AND tanggal_mulai <= :tanggal_a
+                  AND tanggal_selesai >= :tanggal_b
+                LIMIT 1
+            ");
+            $stIzinAktif->execute([
+                'u1' => $pemohonId,
+                'u2' => $rekanId,
+                'tanggal_a' => $jadwalPemohon['tanggal'],
+                'tanggal_b' => $jadwalPemohon['tanggal'],
+            ]);
+            if ($stIzinAktif->fetchColumn()) {
+                $errors[] = 'Salah satu pegawai memiliki pengajuan izin/cuti aktif pada tanggal shift. Silakan tolak permintaan tukar shift.';
             }
 
             if ($jadwalPemohon['tanggal'] < $mulaiTanggal || $jadwalRekan['tanggal'] < $mulaiTanggal) {
