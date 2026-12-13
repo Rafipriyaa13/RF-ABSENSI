@@ -61,7 +61,13 @@ $hitung = [
     'semua'            => 0,
 ];
 
-$stStat = $pdo->query("SELECT status, COUNT(*) AS total FROM tukar_shift GROUP BY status");
+$stStat = $pdo->query("
+    SELECT status, COUNT(*) AS total
+    FROM tukar_shift
+    WHERE status IN ('menunggu_manager', 'menunggu_rekan')
+       OR waktu_dibuat >= CURRENT_DATE - INTERVAL '90 days'
+    GROUP BY status
+");
 foreach ($stStat->fetchAll(PDO::FETCH_ASSOC) as $sRow) {
     $stVal = $sRow['status'];
     $jml   = (int) $sRow['total'];

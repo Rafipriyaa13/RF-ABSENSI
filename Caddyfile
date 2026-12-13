@@ -6,6 +6,9 @@
         @lampiran path /uploads/izin/*
         respond @lampiran 404
 
+        @foto_profil path /uploads/profil/*
+        respond @foto_profil 404
+
         php_server
         file_server
     }

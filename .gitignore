@@ -1,3 +1,6 @@
-uploads/
+uploads/*
+!uploads/profil/
+uploads/profil/*
+!uploads/profil/.htaccess
 .env
-vendor/
+    

@@ -35,7 +35,7 @@ if (($_SESSION['role'] ?? '') === 'manager') {
     <div class="me">
         <!-- Klik foto / nama untuk membuka halaman profil -->
         <a href="/profil.php?mode=pegawai" class="me-avatar" aria-label="Buka profil saya" tabindex="-1">
-            <span class="avatar"></span>
+            <span class="avatar"><img src="/profil_foto.php" alt="" onerror="this.remove()"></span>
         </a>
         <div>
             <a href="/profil.php?mode=pegawai" class="me-name" title="Buka profil saya"><b><?= e($namaLogin) ?></b></a>
