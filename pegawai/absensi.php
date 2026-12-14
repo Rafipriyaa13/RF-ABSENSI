@@ -216,14 +216,11 @@ include __DIR__ . '/../includes/Header.php';
                     <small><?= e($masukNote) ?></small>
                 </button>
             </form>
-            <form method="post" action="/pegawai/clock_out.php">
+            <form id="formClockOut" method="post" action="/pegawai/clock_out.php">
                 <?php if ($pulangAwalTersedia): ?>
-                    <div class="field">
-                        <label for="alasan_pulang_awal">Alasan pulang lebih awal</label>
-                        <textarea id="alasan_pulang_awal" name="alasan_pulang_awal" maxlength="500" minlength="5" required></textarea>
-                    </div>
+                    <input type="hidden" name="alasan_pulang_awal" id="alasanPulangAwalValue">
                 <?php endif; ?>
-                <button type="submit" class="clock-btn" <?= $keluarAktif ? '' : 'disabled' ?>>
+                <button id="btnClockOut" type="submit" class="clock-btn" <?= $keluarAktif ? '' : 'disabled' ?>>
                     <span class="ic">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/></svg>
                     </span>
@@ -232,6 +229,23 @@ include __DIR__ . '/../includes/Header.php';
                 </button>
             </form>
         </div>
+        <?php if ($pulangAwalTersedia): ?>
+            <dialog id="dialogPulangAwal" class="dlg dlg-clockout">
+                <h2>Konfirmasi Pulang Lebih Awal</h2>
+                <div class="dlg-body">
+                    <p class="clockout-dialog-note">Jam pulang akan dicatat saat kamu mengonfirmasi. Isi alasan singkat untuk melanjutkan.</p>
+                    <div class="field">
+                        <label for="alasanPulangAwalInput">Alasan pulang lebih awal</label>
+                        <textarea id="alasanPulangAwalInput" maxlength="500" minlength="5" required placeholder="Contoh: Ada keperluan keluarga mendesak."></textarea>
+                        <small class="hint">Minimal 5 karakter, maksimal 500 karakter.</small>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn-ghost" id="batalPulangAwal">Batal</button>
+                    <button type="button" class="btn" id="konfirmasiPulangAwal">Konfirmasi Clock Out</button>
+                </div>
+            </dialog>
+        <?php endif; ?>
     </article>
 
     <!-- Kehadiran bulan ini -->
@@ -293,6 +307,42 @@ include __DIR__ . '/../includes/Header.php';
     if (selesai) {
         var ms = selesai - (Date.now() + offset);
         if (ms > 0 && ms < 2147483647) setTimeout(function () { location.reload(); }, ms + 500);
+    }
+
+    var outForm = document.getElementById('formClockOut');
+    var outButton = document.getElementById('btnClockOut');
+    var outDialog = document.getElementById('dialogPulangAwal');
+    if (outForm && outButton && outDialog) {
+        var reasonInput = document.getElementById('alasanPulangAwalInput');
+        var reasonValue = document.getElementById('alasanPulangAwalValue');
+        var canSubmitClockOut = false;
+
+        outForm.addEventListener('submit', function (event) {
+            if (!canSubmitClockOut) {
+                event.preventDefault();
+                outDialog.showModal();
+                reasonInput.focus();
+            }
+        });
+
+        document.getElementById('batalPulangAwal').addEventListener('click', function () {
+            outDialog.close();
+        });
+
+        document.getElementById('konfirmasiPulangAwal').addEventListener('click', function () {
+            var alasan = reasonInput.value.trim();
+            reasonInput.setCustomValidity(alasan.length < 5 ? 'Alasan minimal 5 karakter.' : '');
+            if (!reasonInput.reportValidity()) return;
+
+            reasonValue.value = alasan;
+            canSubmitClockOut = true;
+            outDialog.close();
+            outForm.requestSubmit(outButton);
+        });
+
+        reasonInput.addEventListener('input', function () {
+            reasonInput.setCustomValidity('');
+        });
     }
 })();
 </script>

@@ -10,7 +10,7 @@ $menu = [
 $namaLogin = $namaLogin ?? ($_SESSION['nama'] ?? 'Pegawai');
 
 if (($_SESSION['role'] ?? '') === 'manager') {
-    unset($menu['tukar']);
+    unset($menu['tukar'], $menu['ajukan']);
 }
 ?>
 <aside class="sidebar" id="sidebar">

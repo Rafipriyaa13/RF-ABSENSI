@@ -209,14 +209,17 @@ $sidebarRole  = 'pegawai';
 $topDate      = 'Hari ini: ' . $hariIni->format('j') . ' ' . $BULAN[(int)$hariIni->format('n')] . ' ' . $hariIni->format('Y');
 $namaLogin    = $pegawai['nama'];
 
-$st = $pdo->prepare("
-SELECT i.jenis, i.tanggal_mulai as mulai, i.tanggal_selesai as selesai, i.status_approval as status, i.alasan, i.alasan_penolakan as catatan
-FROM izin_cuti i
-WHERE i.user_id = ?
-ORDER BY i.id DESC
-");
-$st->execute([$idPegawai]);
-$pengajuan = $st->fetchAll();
+$pengajuan = [];
+if (($_SESSION['role'] ?? '') === 'pegawai') {
+    $st = $pdo->prepare("
+    SELECT i.jenis, i.tanggal_mulai as mulai, i.tanggal_selesai as selesai, i.status_approval as status, i.alasan, i.alasan_penolakan as catatan
+    FROM izin_cuti i
+    WHERE i.user_id = ?
+    ORDER BY i.id DESC
+    ");
+    $st->execute([$idPegawai]);
+    $pengajuan = $st->fetchAll();
+}
 
 // Bagian backend AKHIR ======================
 //============================================
@@ -268,6 +271,7 @@ include __DIR__ . '/../includes/Header.php';
             </div>
         </article>
 
+        <?php if (($_SESSION['role'] ?? '') === 'pegawai'): ?>
         <!-- Status pengajuan izin / cuti -->
         <article class="card dcard">
             <div class="pj-head">
@@ -319,6 +323,7 @@ include __DIR__ . '/../includes/Header.php';
                 <?php endif; ?>
             </div>
         </article>
+        <?php endif; ?>
     </div>
 
     <!-- Jadwal shift mingguan -->

@@ -1246,6 +1246,27 @@ body.nav-collapsed .main {
     padding: 14px 20px
 }
 
+.dlg-clockout {
+    width: min(460px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto
+}
+
+.clockout-dialog-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5
+}
+
+.dlg-clockout .field textarea {
+    min-height: 112px
+}
+
+.dlg-clockout .form-actions {
+    justify-content: flex-end
+}
+
 @media (max-width:640px) {
     .jd-head, .jd-toolbar {
         padding-left: 14px;
