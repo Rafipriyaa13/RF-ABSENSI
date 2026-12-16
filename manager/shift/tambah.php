@@ -15,12 +15,12 @@ $activeMenu = 'jadwal';
  *  $errors  array of string. Isi jika validasi gagal; akan tampil sebagai daftar error merah.
  *  $old     ['nama'=>, 'ket'=>, 'mulai'=>, 'selesai'=>]  isian yang dipertahankan saat error.
  *
- * Setelah sukses simpan: set_flash('sukses', '...'); header('Location: index.php'); exit;
+ * Setelah sukses simpan: set_flash('sukses', '...'); header('Location: ../jadwal/index.php'); exit;
  * ===================================================================== */
 
 
 $errors = [];
-$old = ['nama' => '', 'mulai' => '', 'selesai' => ''];
+$old = ['nama' => '', 'ket' => '', 'mulai' => '', 'selesai' => ''];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($old as $k => $_) {
@@ -31,12 +31,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 1) Nama wajib diisi
     if ($old['nama'] === '') {
         $errors[] = 'Nama shift wajib diisi.';
-    } elseif (mb_strlen($old['nama']) > 20) {
+    } elseif ((function_exists('mb_strlen') ? mb_strlen($old['nama'], 'UTF-8') : strlen($old['nama'])) > 20) {
         $errors[] = 'Nama shift maksimal 20 karakter.';
     }
-
     // 2) Jam mulai & selesai wajib terisi dan berformat HH:MM
     $polaJam = '/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/';
+
+    $panjangKet = function_exists('mb_strlen') ? mb_strlen($old['ket'], 'UTF-8') : strlen($old['ket']);
+    if ($old['ket'] === '' || $panjangKet > 500) {
+        $errors[] = 'Keterangan shift wajib diisi dan maksimal 500 karakter.';
+    }
 
     if ($old['mulai'] === '') {
         $errors[] = 'Jam mulai wajib diisi.';
@@ -61,14 +65,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$errors) {
         $stmt = $pdo->prepare("
-            INSERT INTO shift (nama_shift, jam_mulai, jam_selesai)
-            VALUES (?, ?, ?)
+            INSERT INTO shift (nama_shift, keterangan, jam_mulai, jam_selesai)
+            VALUES (?, ?, ?, ?)
         ");
 
         $sukses = false;
         try {
             $stmt->execute([
                 $old['nama'],
+                $old['ket'],
                 $old['mulai'],
                 $old['selesai']
             ]);
@@ -116,6 +121,10 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                     <label for="nama">Nama Shift</label>
                     <input type="text" id="nama" name="nama" maxlength="20" placeholder="Cth: Sore"
                         value="<?= e($old['nama']) ?>" required autofocus>
+                </div>
+                <div class="field">
+                    <label for="ket">Keterangan Shift</label>
+                    <textarea id="ket" name="ket" maxlength="500" rows="3" required><?= e($old['ket']) ?></textarea>
                 </div>
             </div>
         </section>

@@ -5,7 +5,7 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 cek_role('pegawai');
 
-date_default_timezone_set('Asia/Jakarta');
+
 
 // PEGAWAI SEMENTARA: ganti dengan $_SESSION['user_id'] setelah login selesai
 $idPegawai = (int)($_SESSION['user_id'] ?? -1);
@@ -28,8 +28,17 @@ $st = $pdo->prepare("
         i.alasan, 
         i.lampiran,
         i.diajukan_pada,
-        i.alasan_penolakan AS catatan
+        i.alasan_penolakan AS catatan,
+        durasi.hari_kerja_terjadwal
     FROM izin_cuti i
+    LEFT JOIN LATERAL (
+        SELECT COUNT(DISTINCT j.tanggal) AS hari_kerja_terjadwal
+        FROM jadwal j
+        WHERE j.user_id = i.user_id
+          AND j.status = 'terjadwal'
+          AND j.shift_id IS NOT NULL
+          AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+    ) durasi ON TRUE
     WHERE i.user_id = ?
     ORDER BY i.diajukan_pada DESC NULLS LAST, i.id DESC
 ");
@@ -105,8 +114,8 @@ include __DIR__ . '/../../includes/Header.php';
         <h2>Formulir Pengajuan Izin / Cuti</h2>
         <div class="pf-quota<?= $sisaCuti <= 0 ? ' habis' : '' ?>">
             <?= $svg('cal') ?>
-            <span>Sisa cuti tahun ini</span>
-            <b><?= max(0, (int) $sisaCuti) ?> <small>/ <?= (int) $kuotaCuti ?> hari</small></b>
+            <span>Sisa cuti tahun ini (hari kerja terjadwal)</span>
+            <b><?= max(0, (int) $sisaCuti) ?> <small>/ <?= (int) $kuotaCuti ?> hari kerja</small></b>
         </div>
         <form method="post" action="/pegawai/izin_cuti/simpan.php" class="pf-form" id="pf-form" enctype="multipart/form-data">
             <div class="field">
@@ -176,9 +185,10 @@ include __DIR__ . '/../../includes/Header.php';
                     $diajukanPada = !empty($p['diajukan_pada'])
                         ? (new DateTimeImmutable($p['diajukan_pada']))->format('d/m/Y H:i')
                         : 'Waktu pengajuan lama tidak tercatat';
-                    $durasi = $a->diff($b)->days + 1;
+                    $durasi = (int) $p['hari_kerja_terjadwal'];
+                    $rentangHari = $a->diff($b)->days + 1;
                     $fmt = fn($d) => $d->format('j') . ' ' . $BULAN[(int)$d->format('n')];
-                    $periode = $durasi > 1
+                    $periode = $rentangHari > 1
                         ? $fmt($a) . ' - ' . $fmt($b) . ' ' . $b->format('Y')
                         : $fmt($a) . ' ' . $a->format('Y');
                 ?>
@@ -188,7 +198,7 @@ include __DIR__ . '/../../includes/Header.php';
                             <span class="pj-badge pj-<?= e($p['status']) ?>"><?= e(strtoupper($p['status'])) ?></span>
                         </div>
 
-                        <p class="pj-row"><?= $svg('cal') ?><span><?= e($periode) ?> (<?= $durasi ?> hari)</span></p>
+                        <p class="pj-row"><?= $svg('cal') ?><span><?= e($periode) ?> (<?= $durasi ?> hari kerja terjadwal)</span></p>
                         <p class="pj-row"><span>Diajukan: <?= e($diajukanPada) ?></span></p>
                         <p class="pj-row"><?= $svg('note') ?><span>Alasan: <?= e($p['alasan']) ?></span></p>
 

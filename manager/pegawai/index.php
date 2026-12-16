@@ -48,13 +48,29 @@ $karyawan = $pdo->query("
                 SELECT 1 FROM izin_cuti i
                 WHERE i.user_id = u.id
                   AND i.status_approval = 'disetujui'
-                  AND CURRENT_DATE BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+                  AND COALESCE(j.tanggal, CURRENT_DATE) BETWEEN i.tanggal_mulai AND i.tanggal_selesai
             )                                       THEN 'Izin'
             WHEN j.id IS NULL OR j.status = 'libur' THEN 'Libur'
             ELSE 'Belum Absen'
         END AS kehadiran
     FROM users u
-    LEFT JOIN jadwal  j ON j.user_id = u.id AND j.tanggal = CURRENT_DATE
+    LEFT JOIN LATERAL (
+        SELECT j0.id, j0.tanggal, j0.status
+        FROM jadwal j0
+        LEFT JOIN shift s0 ON s0.id = j0.shift_id
+        LEFT JOIN absensi a0 ON a0.jadwal_id = j0.id
+        WHERE j0.user_id = u.id
+          AND (j0.tanggal = CURRENT_DATE OR (
+              j0.tanggal = CURRENT_DATE - 1
+              AND j0.status = 'terjadwal'
+              AND s0.jam_selesai <= s0.jam_mulai
+              AND j0.tanggal + s0.jam_selesai + INTERVAL '1 day' > CURRENT_TIMESTAMP
+              AND a0.check_out IS NULL
+              AND (a0.check_in IS NULL OR a0.check_in >= CURRENT_TIMESTAMP - INTERVAL '24 hours')
+          ))
+        ORDER BY CASE WHEN j0.tanggal < CURRENT_DATE THEN 0 ELSE 1 END
+        LIMIT 1
+    ) j ON TRUE
     LEFT JOIN absensi a ON a.jadwal_id = j.id
     WHERE u.status = 'aktif'
     ORDER BY u.kode_pegawai

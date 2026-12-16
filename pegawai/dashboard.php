@@ -11,13 +11,14 @@ if ($idPegawai <= 0) {
     exit;
 }
 
-date_default_timezone_set('Asia/Jakarta');
+
 
 $HARI  = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 $BULAN = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 
-$hariIni   = new DateTimeImmutable('today');
+$sekarang  = new DateTimeImmutable('now');
+$hariIni   = $sekarang->setTime(0, 0);
 $tglHariIni = $hariIni->format('Y-m-d');
 $awalBulan  = $hariIni->modify('first day of this month')->format('Y-m-d');
 $akhirBulan = $hariIni->modify('last day of this month')->format('Y-m-d');
@@ -29,15 +30,31 @@ $st = $pdo->prepare("SELECT nama, jabatan FROM users WHERE id = ?");
 $st->execute([$idPegawai]);
 $pegawai = $st->fetch() ?: ['nama' => 'Pegawai', 'jabatan' => null];
 
-// 2) Shift hari ini
+// 2) Shift hari ini, atau shift malam kemarin yang masih berjalan
 $st = $pdo->prepare("
-    SELECT j.id, j.status, s.nama_shift, s.jam_mulai, s.jam_selesai
+    SELECT j.id, j.tanggal, j.status, s.nama_shift, s.jam_mulai, s.jam_selesai
     FROM jadwal j
     LEFT JOIN shift s ON s.id = j.shift_id
-    WHERE j.user_id = ? AND j.tanggal = ?
+    LEFT JOIN absensi a ON a.jadwal_id = j.id
+    WHERE j.user_id = ?
+      AND (j.tanggal = ? OR (
+          j.tanggal = ? AND s.jam_selesai <= s.jam_mulai
+          AND j.tanggal + s.jam_selesai + INTERVAL '1 day' > CURRENT_TIMESTAMP
+          AND a.check_out IS NULL
+          AND (a.check_in IS NULL OR a.check_in >= CURRENT_TIMESTAMP - INTERVAL '24 hours')
+      ))
+    ORDER BY CASE WHEN j.tanggal < ? THEN 0 ELSE 1 END
+    LIMIT 1
 ");
-$st->execute([$idPegawai, $tglHariIni]);
+$tglKemarin = $hariIni->modify('-1 day')->format('Y-m-d');
+$st->execute([$idPegawai, $tglHariIni, $tglKemarin, $tglHariIni]);
 $shiftHariIni = $st->fetch() ?: null;
+$tanggalJadwalAktif = $shiftHariIni ? substr((string)$shiftHariIni['tanggal'], 0, 10) : $tglHariIni;
+$shiftLintasHariAktif = $tanggalJadwalAktif < $tglHariIni;
+$akhirShiftHariIni = null;
+if ($shiftHariIni && $shiftHariIni['status'] === 'terjadwal' && $shiftHariIni['jam_mulai']) {
+    [, $akhirShiftHariIni] = jendela_shift($tanggalJadwalAktif, $shiftHariIni['jam_mulai'], $shiftHariIni['jam_selesai']);
+}
 
 // 3) Absensi hari ini
 $absenHariIni = null;
@@ -54,21 +71,25 @@ $st = $pdo->prepare("
       AND ? BETWEEN tanggal_mulai AND tanggal_selesai
     LIMIT 1
 ");
-$st->execute([$idPegawai, $tglHariIni]);
+$st->execute([$idPegawai, $tanggalJadwalAktif]);
 $izinHariIni = $st->fetchColumn() ?: null;
 
-// 5) Akumulasi bulan ini (hanya hari yang dijadwalkan masuk)
-//    hadir      = absen tepat waktu
-//    terlambat  = absen terlambat
-//    izin_sakit = tidak absen, tapi ada izin/sakit yang disetujui
-//    alpha      = hari sebelum hari ini, tidak absen, dan tidak ada izin/sakit/cuti yang disetujui
+// 5) Akumulasi bulan ini: shift dinilai setelah jam selesai, kecuali sudah clock-in.
+$akhirShiftSql = sql_akhir_shift('j', 's');
 $st = $pdo->prepare("
     SELECT
-        COUNT(*) FILTER (WHERE a.status_kehadiran = 'tepat_waktu') AS hadir,
-        COUNT(*) FILTER (WHERE a.status_kehadiran = 'terlambat')   AS terlambat,
-        COUNT(*) FILTER (WHERE a.id IS NULL AND ic.jenis IN ('izin', 'sakit')) AS izin_sakit,
-        COUNT(*) FILTER (WHERE a.id IS NULL AND ic.jenis IS NULL AND j.tanggal < ?) AS alpha
+        COUNT(*) FILTER (WHERE a.check_in <= CURRENT_TIMESTAMP
+            AND a.status_kehadiran IN ('tepat_waktu', 'terlambat')) AS hadir,
+        COUNT(*) FILTER (WHERE a.check_in <= CURRENT_TIMESTAMP
+            AND a.status_kehadiran = 'terlambat') AS terlambat,
+        COUNT(*) FILTER (WHERE a.check_in IS NULL
+            AND {$akhirShiftSql} <= CURRENT_TIMESTAMP
+            AND ic.jenis IN ('izin', 'sakit', 'cuti')) AS izin_sakit,
+        COUNT(*) FILTER (WHERE a.check_in IS NULL
+            AND {$akhirShiftSql} <= CURRENT_TIMESTAMP
+            AND ic.jenis IS NULL) AS alpha
     FROM jadwal j
+    JOIN shift s ON s.id = j.shift_id
     LEFT JOIN absensi a ON a.jadwal_id = j.id
     LEFT JOIN LATERAL (
         SELECT i.jenis FROM izin_cuti i
@@ -78,7 +99,7 @@ $st = $pdo->prepare("
     ) ic ON TRUE
     WHERE j.user_id = ? AND j.status = 'terjadwal' AND j.tanggal BETWEEN ? AND ?
 ");
-$st->execute([$tglHariIni, $idPegawai, $awalBulan, $akhirBulan]);
+$st->execute([$idPegawai, $awalBulan, $akhirBulan]);
 $rekap = $st->fetch() ?: [];
 $rekap = [
     'hadir'      => (int)($rekap['hadir'] ?? 0),
@@ -144,11 +165,11 @@ $libur      = $shiftHariIni && $shiftHariIni['status'] === 'libur';
 // Kartu "Shift Hari Ini"
 if ($izinHariIni && empty($absenHariIni['check_in'])) {
     $shiftJudul = ucfirst($izinHariIni);
-    $shiftWaktu = 'Pengajuan Anda untuk hari ini sudah disetujui.';
+    $shiftWaktu = 'Pengajuan Anda untuk jadwal ini sudah disetujui.';
     $shiftNote  = '';
 } elseif ($shiftHariIni && !$libur) {
     $shiftJudul = nama_shift_lengkap($shiftHariIni['nama_shift']);
-    $shiftWaktu = 'Waktu: ' . jam($jamMulai) . ' - ' . jam($jamSelesai);
+    $shiftWaktu = ($shiftLintasHariAktif ? 'Mulai kemarin · ' : 'Waktu: ') . jam($jamMulai) . ' - ' . jam($jamSelesai);
     if (!$absenHariIni) {
         $shiftNote = 'Status Absensi: Belum absen masuk';
     } elseif (empty($absenHariIni['check_out'])) {
@@ -172,7 +193,7 @@ if ($absenHariIni && !empty($absenHariIni['check_in'])) {
     if ($absenHariIni['status_kehadiran'] === 'terlambat') {
         $menit = 0;
         if ($jamMulai) {
-            $batas = new DateTimeImmutable($tglHariIni . ' ' . $jamMulai);
+            $batas = new DateTimeImmutable($tanggalJadwalAktif . ' ' . $jamMulai);
             $masuk = new DateTimeImmutable($absenHariIni['check_in']);
             $menit = max(0, intdiv($masuk->getTimestamp() - $batas->getTimestamp(), 60));
         }
@@ -187,15 +208,18 @@ if ($absenHariIni && !empty($absenHariIni['check_in'])) {
 } elseif ($izinHariIni) {
     $statusJudul = ucfirst($izinHariIni);
     $statusKelas = 'st-off';
-    $statusNote  = 'Pengajuan Anda untuk hari ini sudah disetujui.';
+    $statusNote  = 'Pengajuan Anda untuk jadwal ini sudah disetujui.';
 } elseif ($libur) {
     $statusJudul = 'Libur';
     $statusKelas = 'st-off';
     $statusNote  = 'Tidak ada kewajiban absen hari ini.';
 } elseif ($shiftHariIni) {
+    $sudahSelesaiShift = $akhirShiftHariIni && $sekarang >= $akhirShiftHariIni;
     $statusJudul = 'Belum absen masuk';
     $statusKelas = 'st-off';
-    $statusNote  = 'Silakan absen melalui menu Absensi Pegawai.';
+    $statusNote  = $sudahSelesaiShift
+        ? 'Shift sudah selesai tanpa clock-in.'
+        : 'Status baru dinilai setelah shift selesai. Clock-in tersedia mulai 30 menit sebelum shift.';
 } else {
     $statusJudul = 'Tidak ada jadwal';
     $statusKelas = 'st-off';
@@ -212,8 +236,17 @@ $namaLogin    = $pegawai['nama'];
 $pengajuan = [];
 if (($_SESSION['role'] ?? '') === 'pegawai') {
     $st = $pdo->prepare("
-    SELECT i.jenis, i.tanggal_mulai as mulai, i.tanggal_selesai as selesai, i.status_approval as status, i.alasan, i.alasan_penolakan as catatan
+    SELECT i.jenis, i.tanggal_mulai as mulai, i.tanggal_selesai as selesai, i.status_approval as status,
+           i.alasan, i.alasan_penolakan as catatan, durasi.hari_kerja_terjadwal
     FROM izin_cuti i
+    LEFT JOIN LATERAL (
+        SELECT COUNT(DISTINCT j.tanggal) AS hari_kerja_terjadwal
+        FROM jadwal j
+        WHERE j.user_id = i.user_id
+          AND j.status = 'terjadwal'
+          AND j.shift_id IS NOT NULL
+          AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+    ) durasi ON TRUE
     WHERE i.user_id = ?
     ORDER BY i.id DESC
     ");
@@ -240,7 +273,7 @@ include __DIR__ . '/../includes/Header.php';
 <section class="dash-grid">
     <!-- Shift hari ini -->
     <article class="card dcard">
-        <div class="eyebrow">Shift hari ini</div>
+        <div class="eyebrow"><?= $shiftLintasHariAktif ? 'Shift yang sedang berlangsung' : 'Shift hari ini' ?></div>
         <div class="big"><?= e($shiftJudul) ?></div>
         <p class="sub"><?= e($shiftWaktu) ?></p>
         <?php if ($shiftNote !== ''): ?>
@@ -266,7 +299,7 @@ include __DIR__ . '/../includes/Header.php';
             <div class="acc-grid">
                 <div class="acc"><small>Hadir</small><b><?= $rekap['hadir'] ?> kali</b></div>
                 <div class="acc"><small>Terlambat</small><b><?= $rekap['terlambat'] ?> kali</b></div>
-                <div class="acc"><small>Izin / Sakit</small><b><?= $rekap['izin_sakit'] ?> kali</b></div>
+                <div class="acc"><small>Izin / Sakit / Cuti</small><b><?= $rekap['izin_sakit'] ?> hari</b></div>
                 <div class="acc"><small>Alpha</small><b><?= $rekap['alpha'] ?> kali</b></div>
             </div>
         </article>
@@ -283,9 +316,10 @@ include __DIR__ . '/../includes/Header.php';
                 <?php foreach ($pengajuan as $p):
                     $a = new DateTimeImmutable($p['mulai']);
                     $b = new DateTimeImmutable($p['selesai']);
-                    $durasi = $a->diff($b)->days + 1;
+                    $durasi = (int)$p['hari_kerja_terjadwal'];
+                    $rentangHari = $a->diff($b)->days + 1;
                     $fmt = fn($d) => $d->format('j') . ' ' . $BULAN[(int)$d->format('n')];
-                    $periode = $durasi > 1
+                    $periode = $rentangHari > 1
                         ? $fmt($a) . ' - ' . $fmt($b) . ' ' . $b->format('Y')
                         : $fmt($a) . ' ' . $a->format('Y');
                 ?>
@@ -295,7 +329,7 @@ include __DIR__ . '/../includes/Header.php';
                             <span class="pj-badge pj-<?= e($p['status']) ?>"><?= e(strtoupper($p['status'])) ?></span>
                         </div>
 
-                        <p class="pj-row"><?= $svg('cal') ?><span><?= e($periode) ?> (<?= $durasi ?> hari)</span></p>
+                        <p class="pj-row"><?= $svg('cal') ?><span><?= e($periode) ?> (<?= $durasi ?> hari kerja terjadwal)</span></p>
                         <p class="pj-row"><?= $svg('note') ?><span>Alasan: <?= e($p['alasan']) ?></span></p>
 
                          <!-- lampiran masih belum terimplementasi -->

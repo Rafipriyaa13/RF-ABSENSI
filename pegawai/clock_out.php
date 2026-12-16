@@ -5,7 +5,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/Auth.php';
 cek_roles(['pegawai', 'manager']);
 
-date_default_timezone_set('Asia/Jakarta');
+
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: /pegawai/absensi.php');
@@ -27,21 +27,11 @@ function selesai($tipe, $pesan)
     exit;
 }
 
-// Absen masuk yang belum ditutup (maks. mulai kemarin, agar shift malam yang lewat tengah malam tetap terbaca)
-$st = $pdo->prepare("
-    SELECT a.id, j.tanggal, s.jam_mulai, s.jam_selesai
-    FROM absensi a
-    JOIN jadwal j ON j.id = a.jadwal_id
-    JOIN shift  s ON s.id = j.shift_id
-    WHERE a.user_id = ? AND a.check_in IS NOT NULL AND a.check_out IS NULL AND j.tanggal >= ?
-    ORDER BY a.check_in DESC
-    LIMIT 1
-");
-$st->execute([$idPegawai, $sekarang->modify('-1 day')->format('Y-m-d')]);
-$absen = $st->fetch();
+$hasilAbsensiTerbuka = ambil_absensi_terbuka($pdo, $idPegawai, $sekarang);
+$absen = $hasilAbsensiTerbuka['absen'];
 
 if (!$absen) {
-    selesai('error', 'Belum ada absen masuk yang bisa diselesaikan.');
+    selesai('error', $hasilAbsensiTerbuka['error']);
 }
 
 [, $selesaiShift] = jendela_shift($absen['tanggal'], $absen['jam_mulai'], $absen['jam_selesai']);

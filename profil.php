@@ -8,12 +8,13 @@ require_once __DIR__ . '/includes/Functions.php';
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/Auth.php';
 
-date_default_timezone_set('Asia/Jakarta');
 
-// Wajib login. Peran pegawai dan manager sama-sama diizinkan.
+
+// Wajib login dan status/role akun divalidasi ulang dari database.
+cek_roles(['pegawai', 'manager']);
 $idPengguna = (int) ($_SESSION['user_id'] ?? 0);
 $role       = $_SESSION['role'] ?? '';
-if (!sudah_login() || $idPengguna <= 0 || !in_array($role, ['pegawai', 'manager'], true)) {
+if ($idPengguna <= 0) {
     header('Location: /auth/login.php');
     exit;
 }

@@ -3,23 +3,20 @@
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../config/database.php';
-require_once __DIR__ . '/../../includes/Auth.php';
-cek_role('manager');   // aktifkan setelah login selesai
+
 
 cek_role('manager');
-date_default_timezone_set('Asia/Jakarta');
 
 $pageTitle    = 'Terminal Clock In';
 $pageSubtitle = 'Tempelkan kartu RFID pegawai untuk mencatat jam masuk';
 $activeMenu   = 'absensi';
 
 $error = '';
+$flash = get_flash();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rfidUid   = strtoupper(trim($_POST['rfid_uid'] ?? ''));
-    $hariIni   = date('Y-m-d');
     $jamKini   = date('H:i:s');
-    $timestamp = date('Y-m-d H:i:s');
 
     if ($rfidUid === '') {
         $error = 'Silakan tempelkan kartu RFID terlebih dahulu.';
@@ -31,23 +28,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$user) {
             $error = 'Kartu RFID tidak valid atau pegawai nonaktif.';
         } else {
-            $stmtJ = $pdo->prepare("
-                SELECT j.id, j.status, s.jam_mulai, s.jam_selesai
-                FROM jadwal j 
-                JOIN shift s ON j.shift_id = s.id 
-                WHERE j.user_id = ? AND j.tanggal = ?
-            ");
-            $stmtJ->execute([$user['id'], $hariIni]);
-            $jadwal = $stmtJ->fetch();
-
-            if (!$jadwal || $jadwal['status'] !== 'terjadwal') {
-                $error = $user['nama'] . ' tidak memiliki jadwal berstatus terjadwal hari ini.';
-            } else {
-                $sekarang = new DateTimeImmutable('now');
-                [$mulaiShift, $selesaiShift] = jendela_shift($hariIni, $jadwal['jam_mulai'], $jadwal['jam_selesai']);
-                if ($sekarang >= $selesaiShift) {
-                    $error = $user['nama'] . ' sudah melewati waktu shift hari ini.';
+            try {
+                $pdo->beginTransaction();
+                $stKunci = $pdo->prepare("SELECT id FROM users WHERE id = ? AND status = 'aktif' FOR UPDATE");
+                $stKunci->execute([(int)$user['id']]);
+                if (!$stKunci->fetchColumn()) {
+                    $pdo->rollBack();
+                    $error = 'Akun pegawai tidak aktif atau tidak ditemukan.';
                 } else {
+                    $sekarang = new DateTimeImmutable('now');
+                    $jamKini = $sekarang->format('H:i:s');
+                    $timestamp = $sekarang->format('Y-m-d H:i:s');
+                    $kelayakan = cek_kelayakan_clock_in($pdo, (int)$user['id'], $sekarang);
+                    $jadwal = $kelayakan['jadwal'];
+                    if (!$jadwal) {
+                        $pdo->rollBack();
+                        $error = $user['nama'] . ': ' . $kelayakan['error'];
+                    } else {
+                    $mulaiShift = $jadwal['_mulai'];
                     // Sesuai constraint schema.sql: 'tepat_waktu' atau 'terlambat'
                     $statusKehadiran = ($sekarang->setTime((int)$sekarang->format('H'), (int)$sekarang->format('i'), 0) > $mulaiShift) ? 'terlambat' : 'tepat_waktu';
 
@@ -57,14 +55,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             VALUES (?, ?, ?, ?)
                         ");
                         $ins->execute([$jadwal['id'], $user['id'], $timestamp, $statusKehadiran]);
+                        $pdo->commit();
 
-                        set_flash('sukses', 'Clock In berhasil: ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . substr($jamKini, 0, 5) . ' WIB.');
+                        set_flash('sukses', 'Clock In berhasil: ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . substr($jamKini, 0, 5) . ' ' . label_zona_waktu() . '.');
                         header('Location: /manager/absensi/clock_in.php');
                         exit;
                     } catch (PDOException $ex) {
+                        if ($pdo->inTransaction()) $pdo->rollBack();
                         $error = 'Gagal menyimpan: ' . $user['nama'] . ' sudah melakukan Clock In hari ini.';
                     }
+                    }
                 }
+            } catch (PDOException $ex) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                error_log('Gagal mengunci clock-in manager: ' . $ex->getMessage());
+                $error = 'Clock-in gagal diproses. Silakan coba lagi.';
             }
         }
     }
@@ -75,6 +80,9 @@ include __DIR__ . '/../../includes/Header.php';
 
 <div class="form-layout">
     <div class="card form">
+        <?php if ($flash): ?>
+            <div class="alert alert-<?= e($flash['tipe']) ?>" role="status"><?= e($flash['pesan']) ?></div>
+        <?php endif; ?>
         <?php if ($error): ?>
             <ul class="form-errors"><li><?= e($error) ?></li></ul>
         <?php endif; ?>
@@ -136,7 +144,7 @@ include __DIR__ . '/../../includes/Header.php';
 
     <aside class="card side">
         <div class="kode-box">
-            <small>Waktu Server (WIB)</small>
+            <small>Waktu Server (<?= e(label_zona_waktu()) ?>)</small>
             <b id="liveClock" style="font-size:28px;font-variant-numeric:tabular-nums;"><?= date('H:i:s') ?></b>
             <span><?= date('l, d F Y') ?></span>
         </div>
@@ -162,8 +170,7 @@ include __DIR__ . '/../../includes/Header.php';
     const liveClock  = document.getElementById('liveClock');
 
     setInterval(() => {
-        const now = new Date();
-        if (liveClock) liveClock.textContent = now.toTimeString().slice(0, 8);
+        if (liveClock) liveClock.textContent = new Intl.DateTimeFormat('en-GB', { timeZone: <?= json_encode($timezone) ?>, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date());
     }, 1000);
 
     function resetForm() {
@@ -196,7 +203,7 @@ include __DIR__ . '/../../includes/Header.php';
                 document.getElementById('prevKode').textContent     = json.data.kode_pegawai + ' • ' + json.data.jabatan;
                 document.getElementById('prevShift').textContent    = json.data.shift;
                 document.getElementById('prevJamShift').textContent = json.data.jam_shift;
-                document.getElementById('prevWaktu').textContent    = json.data.waktu_sekarang + ' WIB';
+                document.getElementById('prevWaktu').textContent    = json.data.waktu_sekarang + ' <?= e(label_zona_waktu()) ?>';
 
                 previewSec.hidden = false;
                 btnSubmit.disabled = false;

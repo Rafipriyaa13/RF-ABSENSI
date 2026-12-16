@@ -100,8 +100,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <span class="caps" id="caps" hidden>Caps Lock aktif</span>
             </div>
 
-            <label class="check"><input type="checkbox" name="ingat" value="1"> Ingat saya</label>
-
             <button type="submit" class="login-btn" id="loginBtn">Masuk</button>
         </form>
 

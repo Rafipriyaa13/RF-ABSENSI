@@ -38,44 +38,54 @@ $shiftSudahDipakai = $jumlahJadwalTerkait > 0;
 
 $old = [
     'nama' => $shift['nama_shift'],
+    'ket' => $shift['keterangan'],
     'mulai' => $shift['jam_mulai'],
     'selesai' => $shift['jam_selesai']
 ];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $shiftSudahDipakai) {
-    $errors[] = 'Shift tidak bisa diedit karena sudah dipakai di ' . $jumlahJadwalTerkait . ' jadwal.';
-} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($old as $k => $_) {
         $old[$k] = trim($_POST[$k] ?? $old[$k]);
+    }
+    if ($shiftSudahDipakai) {
+        // Jadwal yang sudah ada tidak boleh berubah maknanya; keterangan tetap bisa dikelola.
+        $old['nama'] = $shift['nama_shift'];
+        $old['mulai'] = $shift['jam_mulai'];
+        $old['selesai'] = $shift['jam_selesai'];
     }
 
     // === VALIDASI ===
     // 1) Nama wajib diisi
-    if ($old['nama'] === '') {
+    if (!$shiftSudahDipakai && $old['nama'] === '') {
         $errors[] = 'Nama shift wajib diisi.';
-    } elseif (mb_strlen($old['nama']) > 20) {
+    } elseif (!$shiftSudahDipakai && (function_exists('mb_strlen') ? mb_strlen($old['nama'], 'UTF-8') : strlen($old['nama'])) > 20) {
         $errors[] = 'Nama shift maksimal 20 karakter.';
     }
 
     // 2) Jam mulai & selesai wajib terisi dan berformat HH:MM
     $polaJam = '/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/';
 
-    if ($old['mulai'] === '') {
+    $panjangKet = function_exists('mb_strlen') ? mb_strlen($old['ket'], 'UTF-8') : strlen($old['ket']);
+    if ($old['ket'] === '' || $panjangKet > 500) {
+        $errors[] = 'Keterangan shift wajib diisi dan maksimal 500 karakter.';
+    }
+
+    if (!$shiftSudahDipakai && $old['mulai'] === '') {
         $errors[] = 'Jam mulai wajib diisi.';
-    } elseif (!preg_match($polaJam, $old['mulai'])) {
+    } elseif (!$shiftSudahDipakai && !preg_match($polaJam, $old['mulai'])) {
         $errors[] = 'Format jam mulai tidak valid (contoh: 07:00).';
     }
 
-    if ($old['selesai'] === '') {
+    if (!$shiftSudahDipakai && $old['selesai'] === '') {
         $errors[] = 'Jam selesai wajib diisi.';
-    } elseif (!preg_match($polaJam, $old['selesai'])) {
+    } elseif (!$shiftSudahDipakai && !preg_match($polaJam, $old['selesai'])) {
         $errors[] = 'Format jam selesai tidak valid (contoh: 15:00).';
     }
 
     // 3) Jam mulai tidak boleh sama dengan jam selesai
     //    (selesai < mulai tetap BOLEH, untuk shift yang lewat tengah malam)
     if (
-        $old['mulai'] !== '' && $old['selesai'] !== ''
+        !$shiftSudahDipakai && $old['mulai'] !== '' && $old['selesai'] !== ''
         && $old['mulai'] === $old['selesai']
     ) {
         $errors[] = 'Jam mulai dan jam selesai tidak boleh sama.';
@@ -86,18 +96,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $shiftSudahDipakai) {
         try {
             $updateStmt = $pdo->prepare("
                 UPDATE shift 
-                SET nama_shift = ?, jam_mulai = ?, jam_selesai = ?
+                SET nama_shift = ?, keterangan = ?, jam_mulai = ?, jam_selesai = ?
                 WHERE id = ?
             ");
             $updateStmt->execute([
                 $old['nama'],
+                $old['ket'],
                 $old['mulai'],
                 $old['selesai'],
                 $id
             ]);
             $sukses = true;
         } catch (PDOException $ex) {
-            error_log('tambah shift gagal: ' . $ex->getMessage());
+            if ($ex->getCode() === '23505') {
+                $errors[] = 'Nama shift tersebut sudah digunakan. Pilih nama lain.';
+            } else {
+                $errors[] = $shiftSudahDipakai
+                    ? 'Gagal memperbarui keterangan shift. Silakan coba lagi.'
+                    : 'Gagal memperbarui data shift. Silakan coba lagi.';
+            }
+            error_log('edit shift gagal: ' . $ex->getMessage());
         }
 
         if ($sukses) {
@@ -121,8 +139,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
     <form method="post" action="" class="card form" autocomplete="off">
         <?php if ($shiftSudahDipakai): ?>
             <div class="alert alert-error" role="alert">
-                Shift ini tidak bisa diedit karena sudah dipakai di <?= $jumlahJadwalTerkait ?> jadwal.
-                Buat shift baru jika ingin memakai jam kerja yang berbeda.
+                Shift ini dipakai di <?= $jumlahJadwalTerkait ?> jadwal. Nama dan jam kerja dikunci; keterangan tetap dapat diubah.
             </div>
         <?php endif; ?>
         <?php if (!empty($errors)): ?>
@@ -143,6 +160,10 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                     <input type="text" id="nama" name="nama" maxlength="20" value="<?= e($old['nama']) ?>" required
                         <?= $shiftSudahDipakai ? 'disabled' : '' ?>
                         autofocus>
+                </div>
+                <div class="field">
+                    <label for="ket">Keterangan Shift</label>
+                    <textarea id="ket" name="ket" maxlength="500" rows="3" required><?= e($old['ket']) ?></textarea>
                 </div>
             </div>
         </section>
@@ -172,9 +193,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
 
         <div class="form-actions">
             <a class="btn-ghost" href="../jadwal/index.php">Batal</a>
-            <?php if (!$shiftSudahDipakai): ?>
-                <button type="submit" class="btn">Simpan Perubahan</button>
-            <?php endif; ?>
+            <button type="submit" class="btn"><?= $shiftSudahDipakai ? 'Simpan Keterangan' : 'Simpan Perubahan' ?></button>
         </div>
     </form>
 </div>

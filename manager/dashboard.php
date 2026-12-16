@@ -5,7 +5,6 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/Auth.php';
 cek_role('manager');   // aktifkan setelah login selesai
 
-date_default_timezone_set('Asia/Jakarta');
 
 $pageTitle    = 'Dashboard';
 $pageSubtitle = 'Ringkasan kondisi hari ini';
@@ -23,14 +22,15 @@ $sql_shift = "
         u.nama, 
         u.jabatan,
         CASE 
-            WHEN a.status_kehadiran = 'tepat_waktu' THEN 'Hadir'
-            WHEN a.status_kehadiran = 'terlambat' THEN 'Terlambat'
+            WHEN a.check_in <= CURRENT_TIMESTAMP AND a.status_kehadiran = 'tepat_waktu' THEN 'Hadir'
+            WHEN a.check_in <= CURRENT_TIMESTAMP AND a.status_kehadiran = 'terlambat' THEN 'Terlambat'
             WHEN EXISTS (
                 SELECT 1 FROM izin_cuti ic 
                 WHERE ic.user_id = u.id 
                   AND ic.status_approval = 'disetujui' 
-                  AND CURRENT_DATE BETWEEN ic.tanggal_mulai AND ic.tanggal_selesai
+                  AND j.tanggal BETWEEN ic.tanggal_mulai AND ic.tanggal_selesai
             ) THEN 'Izin'
+            WHEN waktu.shift_selesai <= CURRENT_TIMESTAMP THEN 'Belum Absen'
             ELSE 'Belum Absen'
         END AS status,
         TO_CHAR(a.check_in, 'HH24:MI') AS jam_absen
@@ -38,7 +38,16 @@ $sql_shift = "
     INNER JOIN shift s ON j.shift_id = s.id
     INNER JOIN users u ON j.user_id = u.id
     LEFT JOIN absensi a ON a.jadwal_id = j.id
-    WHERE j.tanggal = CURRENT_DATE 
+    CROSS JOIN LATERAL (
+        SELECT " . sql_akhir_shift('j', 's') . " AS shift_selesai
+    ) waktu
+    WHERE (j.tanggal = CURRENT_DATE OR (
+          j.tanggal = CURRENT_DATE - 1
+          AND s.jam_selesai <= s.jam_mulai
+          AND a.check_in IS NOT NULL
+          AND a.check_out IS NULL
+          AND waktu.shift_selesai > CURRENT_TIMESTAMP
+      ))
       AND j.status = 'terjadwal'
       AND u.status = 'aktif'
     ORDER BY s.jam_mulai ASC, u.nama ASC
@@ -59,7 +68,7 @@ foreach ($raw_shift as $row) {
         $hitung['Hadir']++;
     } elseif ($row['status'] === 'Izin') {
         $hitung['Izin']++;
-    } else {
+    } elseif ($row['status'] === 'Belum Absen') {
         $hitung['Belum Absen']++;
     }
 
@@ -114,6 +123,7 @@ $sql_aktivitas = "
         END AS shift_selesai
     ) waktu
     WHERE j.tanggal = CURRENT_DATE OR a.check_out::date = CURRENT_DATE
+       OR (j.tanggal = CURRENT_DATE - 1 AND s.jam_selesai <= s.jam_mulai AND a.check_out IS NULL)
     ORDER BY GREATEST(a.check_in, a.check_out) DESC
 ";
 $aktivitas = $pdo->query($sql_aktivitas)->fetchAll();

@@ -26,49 +26,49 @@ $bulanRaw   = $_GET['bulan'] ?? date('Y-m'); // Default bulan ini (YYYY-MM)
 $bulan = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $bulanRaw) ? $bulanRaw : date('Y-m');
 
 // QUERY SQL (Agregasi per Pegawai)
+$akhirShiftSql = sql_akhir_shift('j', 's');
 $sql = "
 WITH input_bulan AS (
-        SELECT TO_DATE(:bulan || '-01', 'YYYY-MM-DD') AS awal_bulan
-    ),
-    periode AS (
-        SELECT 
-            awal_bulan,
-            (awal_bulan + INTERVAL '1 month - 1 day')::date AS akhir_bulan,
-            LEAST(CURRENT_DATE, (awal_bulan + INTERVAL '1 month - 1 day')::date) AS batas_hitung
-        FROM input_bulan
-    ),
-    rekap_absensi AS (
-        SELECT 
-            j.user_id,
-            COUNT(j.id) FILTER (WHERE j.status = 'terjadwal' AND j.tanggal <= p.batas_hitung) AS hari_kerja,
-            COUNT(a.id) FILTER (WHERE a.status_kehadiran IN ('tepat_waktu', 'terlambat')) AS hadir,
-            COUNT(a.id) FILTER (WHERE a.status_kehadiran = 'terlambat') AS terlambat
-        FROM jadwal j
-        CROSS JOIN periode p
-        LEFT JOIN absensi a ON a.jadwal_id = j.id
-        WHERE j.tanggal BETWEEN p.awal_bulan AND p.akhir_bulan
-        GROUP BY j.user_id
-    ),
-    rekap_izin AS (
-        SELECT 
-            ic.user_id,
-            COUNT(DISTINCT j.tanggal) FILTER (WHERE ic.jenis = 'cuti') AS cuti,
-            COUNT(DISTINCT j.tanggal) FILTER (WHERE ic.jenis = 'sakit') AS sakit,
-            COUNT(DISTINCT j.tanggal) FILTER (WHERE ic.jenis = 'izin') AS izin
-        FROM izin_cuti ic
-        CROSS JOIN periode p
-        JOIN jadwal j
-          ON j.user_id = ic.user_id
-         AND j.tanggal BETWEEN GREATEST(ic.tanggal_mulai, p.awal_bulan)
-                           AND LEAST(ic.tanggal_selesai, p.batas_hitung)
-         AND j.status = 'terjadwal'
-         AND j.shift_id IS NOT NULL
-        WHERE p.batas_hitung >= p.awal_bulan
-          AND ic.status_approval = 'disetujui'
-          AND ic.tanggal_mulai <= p.batas_hitung
-          AND ic.tanggal_selesai >= p.awal_bulan
-        GROUP BY ic.user_id
-    )
+    SELECT TO_DATE(:bulan || '-01', 'YYYY-MM-DD') AS awal_bulan
+), periode AS (
+    SELECT awal_bulan, (awal_bulan + INTERVAL '1 month - 1 day')::date AS akhir_bulan
+    FROM input_bulan
+), baris_shift AS (
+    SELECT j.user_id, a.check_in, a.status_kehadiran,
+           ic.jenis AS jenis_izin, {$akhirShiftSql} AS shift_selesai
+    FROM jadwal j
+    JOIN shift s ON s.id = j.shift_id
+    CROSS JOIN periode p
+    LEFT JOIN absensi a ON a.jadwal_id = j.id
+    LEFT JOIN LATERAL (
+        SELECT i.jenis
+        FROM izin_cuti i
+        WHERE i.user_id = j.user_id AND i.status_approval = 'disetujui'
+          AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+        ORDER BY i.id DESC
+        LIMIT 1
+    ) ic ON TRUE
+    WHERE j.status = 'terjadwal'
+      AND j.tanggal BETWEEN p.awal_bulan AND p.akhir_bulan
+), rekap_absensi AS (
+    SELECT user_id,
+        COUNT(*) FILTER (
+            WHERE (check_in <= CURRENT_TIMESTAMP OR shift_selesai <= CURRENT_TIMESTAMP)
+              AND (check_in <= CURRENT_TIMESTAMP OR jenis_izin IS NULL)
+        ) AS hari_kerja,
+        COUNT(*) FILTER (WHERE check_in <= CURRENT_TIMESTAMP
+            AND status_kehadiran IN ('tepat_waktu', 'terlambat')) AS hadir,
+        COUNT(*) FILTER (WHERE check_in <= CURRENT_TIMESTAMP
+            AND status_kehadiran = 'terlambat') AS terlambat,
+        COUNT(*) FILTER (WHERE check_in IS NULL AND shift_selesai <= CURRENT_TIMESTAMP
+            AND jenis_izin = 'cuti') AS cuti,
+        COUNT(*) FILTER (WHERE check_in IS NULL AND shift_selesai <= CURRENT_TIMESTAMP
+            AND jenis_izin = 'sakit') AS sakit,
+        COUNT(*) FILTER (WHERE check_in IS NULL AND shift_selesai <= CURRENT_TIMESTAMP
+            AND jenis_izin = 'izin') AS izin
+    FROM baris_shift
+    GROUP BY user_id
+)
     SELECT 
         u.kode_pegawai AS kode, 
         u.nama, 
@@ -76,12 +76,11 @@ WITH input_bulan AS (
         COALESCE(ra.hari_kerja, 0) AS hari_kerja,
         COALESCE(ra.hadir, 0) AS hadir,
         COALESCE(ra.terlambat, 0) AS terlambat,
-        COALESCE(ri.cuti, 0) AS cuti,
-        COALESCE(ri.sakit, 0) AS sakit,
-        COALESCE(ri.izin, 0) AS izin
+        COALESCE(ra.cuti, 0) AS cuti,
+        COALESCE(ra.sakit, 0) AS sakit,
+        COALESCE(ra.izin, 0) AS izin
     FROM users u
     LEFT JOIN rekap_absensi ra ON ra.user_id = u.id
-    LEFT JOIN rekap_izin ri ON ri.user_id = u.id
     WHERE u.status = 'aktif'
 ";
 
@@ -126,11 +125,10 @@ foreach ($raw_data as $row) {
     $cuti      = (int)$row['cuti'];
     $sakit     = (int)$row['sakit'];
     $izin      = (int)$row['izin'];
-    $totalIzinHari = $cuti + $sakit + $izin;
     $hariKerja = (int)$row['hari_kerja'];
     
     // Hitung Alfa
-    $alfa = max(0, $hariKerja - ($hadir + $totalIzinHari));
+    $alfa = max(0, $hariKerja - $hadir);
     
     // Hitung Persentase Kehadiran
     $persen = $hariKerja > 0 ? round(($hadir / $hariKerja) * 100) : null;
@@ -168,7 +166,8 @@ foreach ($raw_data as $row) {
 
 $rata_rata = $pegawai_terjadwal > 0 ? round($total_persen / $pegawai_terjadwal) : 0;
 $totalHariIzin = $total_cuti + $total_sakit + $total_izin;
-$labelBulan = date('F Y', strtotime($bulan . '-01'));
+$namaBulan = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+$labelBulan = ($namaBulan[(int)substr($bulan, 5, 2)] ?? '') . ' ' . substr($bulan, 0, 4);
 
 include __DIR__ . '/../../includes/Header.php';
 ?>
@@ -273,10 +272,7 @@ include __DIR__ . '/../../includes/Header.php';
         </table>
     </div>
     <p class="filter-info" role="note" style="padding: 12px 20px 16px;">
-        <strong>Catatan:</strong> Hadir = jumlah hari dengan absensi masuk; Terlambat = jumlah absensi terlambat;
-        Cuti, Sakit, dan Izin = hari jadwal masuk yang tercakup pengajuan disetujui;
-        Alfa = hari jadwal masuk tanpa absensi atau pengajuan disetujui;
-        Kehadiran = Hadir dibagi hari kerja. Hari libur tidak dihitung.
+        <strong>Catatan:</strong> Persentase kehadiran dihitung dari hari kerja yang sudah berjalan. Hari cuti, sakit, atau izin yang disetujui tidak ikut dihitung. Alfa = tidak masuk tanpa absen dan tanpa izin atau cuti yang disetujui.
     </p>
 </section>
 

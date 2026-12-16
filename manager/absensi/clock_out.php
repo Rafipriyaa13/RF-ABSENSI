@@ -3,21 +3,18 @@
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../config/database.php';
-require_once __DIR__ . '/../../includes/Auth.php';
-cek_role('manager');   // aktifkan setelah login selesai
 
 cek_role('manager');
-date_default_timezone_set('Asia/Jakarta');
 
 $pageTitle    = 'Terminal Clock Out';
 $pageSubtitle = 'Tempelkan kartu RFID pegawai untuk mencatat jam pulang';
 $activeMenu   = 'absensi';
 
 $error = '';
+$flash = get_flash();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rfidUid   = strtoupper(trim($_POST['rfid_uid'] ?? ''));
-    $hariIni   = date('Y-m-d');
 
     if ($rfidUid === '') {
         $error = 'Silakan tempelkan kartu RFID terlebih dahulu.';
@@ -29,25 +26,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$user) {
             $error = 'Kartu RFID tidak valid.';
         } else {
-            // Cari absensi masuk yang masih terbuka, termasuk shift malam yang dimulai kemarin.
-            $stmtA = $pdo->prepare("
-                SELECT a.id, a.check_in, a.check_out, j.tanggal,
-                       s.jam_mulai, s.jam_selesai
-                FROM absensi a
-                JOIN jadwal j ON a.jadwal_id = j.id
-                JOIN shift s ON s.id = j.shift_id
-                WHERE a.user_id = ?
-                  AND (j.tanggal = ? OR (j.tanggal = ? AND s.jam_selesai <= s.jam_mulai))
-                  AND a.check_in IS NOT NULL
-                  AND a.check_out IS NULL
-                ORDER BY a.check_in DESC
-                LIMIT 1
-            ");
-            $stmtA->execute([$user['id'], $hariIni, date('Y-m-d', strtotime('-1 day'))]);
-            $absen = $stmtA->fetch();
+            $hasilAbsensiTerbuka = ambil_absensi_terbuka($pdo, (int)$user['id']);
+            $absen = $hasilAbsensiTerbuka['absen'];
 
             if (!$absen || !$absen['check_in']) {
-                $error = $user['nama'] . ' belum memiliki Clock In yang bisa diselesaikan.';
+                $error = $user['nama'] . ': ' . $hasilAbsensiTerbuka['error'];
             } else {
                 $sekarang = new DateTimeImmutable('now');
                 [, $selesaiShift] = jendela_shift($absen['tanggal'], $absen['jam_mulai'], $absen['jam_selesai']);
@@ -71,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $error = $user['nama'] . ' sudah melakukan Clock Out.';
                     } else {
                         $pesan = $pulangAwal ? 'Pulang lebih awal tercatat' : 'Clock Out berhasil';
-                        set_flash('sukses', $pesan . ': ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . date('H:i', strtotime($timestamp)) . ' WIB.');
+                        set_flash('sukses', $pesan . ': ' . $user['nama'] . ' (' . $user['kode_pegawai'] . ') pukul ' . date('H:i', strtotime($timestamp)) . ' ' . label_zona_waktu() . '.');
                         header('Location: /manager/absensi/clock_out.php');
                         exit;
                     }
@@ -86,6 +69,9 @@ include __DIR__ . '/../../includes/Header.php';
 
 <div class="form-layout">
     <div class="card form">
+        <?php if ($flash): ?>
+            <div class="alert alert-<?= e($flash['tipe']) ?>" role="status"><?= e($flash['pesan']) ?></div>
+        <?php endif; ?>
         <?php if ($error): ?>
             <ul class="form-errors"><li><?= e($error) ?></li></ul>
         <?php endif; ?>
@@ -151,7 +137,7 @@ include __DIR__ . '/../../includes/Header.php';
 
     <aside class="card side">
         <div class="kode-box">
-            <small>Waktu Server (WIB)</small>
+            <small>Waktu Server (<?= e(label_zona_waktu()) ?>)</small>
             <b id="liveClock" style="font-size:28px;font-variant-numeric:tabular-nums;"><?= date('H:i:s') ?></b>
             <span><?= date('l, d F Y') ?></span>
         </div>
@@ -179,8 +165,7 @@ include __DIR__ . '/../../includes/Header.php';
     const alasanInput = document.getElementById('alasan_pulang_awal');
 
     setInterval(() => {
-        const now = new Date();
-        if (liveClock) liveClock.textContent = now.toTimeString().slice(0, 8);
+        if (liveClock) liveClock.textContent = new Intl.DateTimeFormat('en-GB', { timeZone: <?= json_encode($timezone) ?>, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date());
     }, 1000);
 
     function resetForm() {
@@ -217,8 +202,8 @@ include __DIR__ . '/../../includes/Header.php';
                 document.getElementById('prevNama').textContent     = json.data.nama;
                 document.getElementById('prevKode').textContent     = json.data.kode_pegawai + ' • ' + json.data.jabatan;
                 document.getElementById('prevShift').textContent    = json.data.shift;
-                document.getElementById('prevJamMasuk').textContent = json.data.jam_masuk + ' WIB';
-                document.getElementById('prevWaktu').textContent    = json.data.waktu_sekarang + ' WIB';
+                document.getElementById('prevJamMasuk').textContent = json.data.jam_masuk + ' <?= e(label_zona_waktu()) ?>';
+                document.getElementById('prevWaktu').textContent    = json.data.waktu_sekarang + ' <?= e(label_zona_waktu()) ?>';
                 alasanWrap.hidden = !json.data.pulang_awal;
                 alasanInput.required = json.data.pulang_awal;
 

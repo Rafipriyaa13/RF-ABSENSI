@@ -95,6 +95,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Masukkan format email yang valid.';
     } else {
+        $token = bin2hex(random_bytes(32));
+        $pdo->beginTransaction();
+        try {
+            $lock = $pdo->prepare('SELECT pg_advisory_xact_lock(hashtext(?))');
+            $lock->execute([$email]);
+            $cekBatas = $pdo->prepare("SELECT COUNT(*) FROM password_resets WHERE email = ? AND created_at > NOW() - INTERVAL '15 minutes'");
+            $cekBatas->execute([$email]);
+            $dibatasi = (int)$cekBatas->fetchColumn() >= 3;
+            if (!$dibatasi) {
+                $pdo->prepare('UPDATE password_resets SET expires_at = NOW() WHERE email = ? AND expires_at > NOW()')->execute([$email]);
+                $attempt = $pdo->prepare("INSERT INTO password_resets (email, token, expires_at) VALUES (?, ?, NOW() + INTERVAL '1 hour')");
+                $attempt->execute([$email, $token]);
+                $pdo->exec("DELETE FROM password_resets WHERE expires_at <= NOW() - INTERVAL '30 days'");
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        if ($dibatasi) {
+            $sukses = 'Jika email tersebut terdaftar dan aktif, tautan reset password akan dikirimkan.';
+        } else {
         // Cek apakah email terdaftar dan akun aktif
         $stmt = $pdo->prepare("SELECT id, nama, status FROM users WHERE email = ?");
         $stmt->execute([$email]);
@@ -116,27 +139,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$urlAman) {
                 error_log('Email reset tidak dikirim: APP_URL belum dikonfigurasi dengan URL HTTPS yang valid.');
             } else {
-                // Ganti token lama hanya setelah konfigurasi URL valid.
-                $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
-
-                $token = bin2hex(random_bytes(32));
-                $ins = $pdo->prepare("
-                    INSERT INTO password_resets (email, token, expires_at)
-                    VALUES (?, ?, NOW() + INTERVAL '1 hour')
-                ");
-                $ins->execute([$email, $token]);
-
                 $resetLink = $appUrl . '/auth/reset_password.php?token=' . rawurlencode($token);
                 if (!kirim_email_reset_brevo($email, (string) $user['nama'], $resetLink, $konfigurasiEmail)) {
-                    // Jangan tinggalkan token aktif yang tidak pernah diterima pengguna.
-                    $pdo->prepare('DELETE FROM password_resets WHERE email = ? AND token = ?')
+                    // Simpan jejak rate limit, tetapi nonaktifkan token yang gagal dikirim.
+                    $pdo->prepare('UPDATE password_resets SET expires_at = NOW() WHERE email = ? AND token = ?')
                         ->execute([$email, $token]);
                 }
             }
         }
 
+        if (!$dibatasi && (!$user || $user['status'] !== 'aktif' || !isset($urlAman) || !$urlAman)) {
+            $pdo->prepare('UPDATE password_resets SET expires_at = NOW() WHERE email = ? AND token = ?')->execute([$email, $token]);
+        }
+
         // Pesan sama untuk email terdaftar maupun tidak, termasuk saat pengiriman gagal.
         $sukses = 'Jika email tersebut terdaftar dan aktif, tautan reset password akan dikirimkan.';
+        }
     }
 }
 ?>

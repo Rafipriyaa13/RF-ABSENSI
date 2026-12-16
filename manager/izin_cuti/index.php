@@ -57,6 +57,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $alasanGagal = null;
                     if ($status === 'disetujui') {
+                        $stSudahAbsen = $pdo->prepare(<<<'SQL'
+                            SELECT 1
+                            FROM absensi a
+                            JOIN jadwal j ON j.id = a.jadwal_id
+                            WHERE a.user_id = :user_id
+                              AND a.check_in IS NOT NULL
+                              AND a.check_in <= CURRENT_TIMESTAMP
+                              AND j.tanggal BETWEEN :mulai AND :selesai
+                            LIMIT 1
+                        SQL);
+                        $stSudahAbsen->execute([
+                            'user_id' => (int)$pengajuan['user_id'],
+                            'mulai' => $pengajuan['tanggal_mulai'],
+                            'selesai' => $pengajuan['tanggal_selesai'],
+                        ]);
+                        if ($stSudahAbsen->fetchColumn()) {
+                            $alasanGagal = 'Pengajuan tidak dapat disetujui karena pegawai sudah clock-in pada salah satu tanggal pengajuan.';
+                        }
+
                         $stTumpangTindih = $pdo->prepare("
                             SELECT 1
                             FROM izin_cuti
@@ -73,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'mulai' => $pengajuan['tanggal_mulai'],
                             'selesai' => $pengajuan['tanggal_selesai'],
                         ]);
-                        if ($stTumpangTindih->fetchColumn()) {
+                        if ($alasanGagal === null && $stTumpangTindih->fetchColumn()) {
                             $alasanGagal = 'Pengajuan bertumpang tindih dengan izin/cuti aktif lain dan tidak dapat disetujui.';
                         }
 
@@ -260,7 +279,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // 3. SUSUN QUERY SQL (Tambahkan i.lampiran & i.alasan_penolakan)
 $sql = "
     SELECT 
-        COUNT(*) OVER() AS total_rows,
         i.id,
         u.kode_pegawai AS kode,
         u.nama,
@@ -272,9 +290,18 @@ $sql = "
         i.diajukan_pada,
         TO_CHAR(i.tanggal_mulai, 'YYYY-MM-DD') AS mulai,
         TO_CHAR(i.tanggal_selesai, 'YYYY-MM-DD') AS selesai,
-        i.status_approval AS status
+        i.status_approval AS status,
+        durasi.hari_kerja_terjadwal
     FROM izin_cuti i
     INNER JOIN users u ON i.user_id = u.id
+    LEFT JOIN LATERAL (
+        SELECT COUNT(DISTINCT j.tanggal) AS hari_kerja_terjadwal
+        FROM jadwal j
+        WHERE j.user_id = i.user_id
+          AND j.status = 'terjadwal'
+          AND j.shift_id IS NOT NULL
+          AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+    ) durasi ON TRUE
 ";
 
 $where = [];
@@ -294,6 +321,15 @@ if (count($where) > 0) {
     $sql .= " WHERE " . implode(" AND ", $where);
 }
 
+$sqlCount = "SELECT COUNT(*) FROM izin_cuti i INNER JOIN users u ON i.user_id = u.id";
+if ($where) $sqlCount .= " WHERE " . implode(" AND ", $where);
+$countStmt = $pdo->prepare($sqlCount);
+$countStmt->execute($params);
+$totalData = (int)$countStmt->fetchColumn();
+$totalPages = max(1, (int)ceil($totalData / $limit));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $limit;
+
 $sql .= " ORDER BY CASE WHEN i.status_approval = 'menunggu' THEN 1 ELSE 2 END,
     CASE WHEN i.status_approval = 'menunggu' THEN i.diajukan_pada END ASC NULLS FIRST,
     i.diajukan_pada DESC NULLS LAST, i.id DESC LIMIT $limit OFFSET $offset";
@@ -302,8 +338,6 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $izin = $stmt->fetchAll();
 
-$totalData = $izin[0]['total_rows'] ?? 0;
-$totalPages = max(1, (int) ceil($totalData / $limit));
 
 // 4. HITUNG STATISTIK
 $st_stats = $pdo->query("SELECT status_approval, COUNT(*) as jumlah FROM izin_cuti GROUP BY status_approval");
@@ -382,9 +416,7 @@ include __DIR__ . '/../../includes/Header.php';
             <tbody>
                 <?php if (count($izin) > 0): ?>
                     <?php foreach ($izin as $row):
-                        $tgl_mulai = new DateTime($row['mulai']);
-                        $tgl_selesai = new DateTime($row['selesai']);
-                        $durasi = $tgl_mulai->diff($tgl_selesai)->days + 1;
+                        $durasi = (int) $row['hari_kerja_terjadwal'];
                         $diajukanPada = !empty($row['diajukan_pada'])
                             ? (new DateTimeImmutable($row['diajukan_pada']))->format('d/m/Y H:i')
                             : 'Waktu pengajuan lama tidak tercatat';
@@ -404,7 +436,7 @@ include __DIR__ . '/../../includes/Header.php';
                                 <?php endif; ?>
                             </td>
                             <td data-label="Alasan"><?= e($row['alasan']) ?></td>
-                            <td data-label="Durasi"><?= $durasi ?> hari</td>
+                            <td data-label="Durasi"><?= $durasi ?> hari kerja terjadwal</td>
 
                             <!-- KOLOM DOKUMEN (AKTIF) -->
                             <td data-label="Dokumen">

@@ -4,6 +4,12 @@ require_once __DIR__ . '/env_loader.php';
 loadEnv(__DIR__ . '/../.env');
 
 $timezone = envValue('APP_TIMEZONE', 'Asia/Jakarta');
+try {
+    new DateTimeZone($timezone);
+} catch (Throwable $e) {
+    error_log('APP_TIMEZONE tidak valid; menggunakan Asia/Jakarta.');
+    $timezone = 'Asia/Jakarta';
+}
 date_default_timezone_set($timezone);
 
 $host     = envValue('DB_HOST', envValue('PGHOST', 'localhost'));
@@ -21,7 +27,7 @@ try {
         PDO::ATTR_EMULATE_PREPARES   => false,
     ]);
 
-    $pdo->exec("SET TIME ZONE '{$timezone}'");
+    $pdo->exec('SET TIME ZONE ' . $pdo->quote($timezone));
 } catch (PDOException $e) {
     error_log('Koneksi database gagal: ' . $e->getMessage());
     http_response_code(500);

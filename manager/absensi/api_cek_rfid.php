@@ -5,12 +5,16 @@ require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../config/database.php';
 
-if (!sudah_login() || ($_SESSION['role'] ?? '') !== 'manager') {
+if (!sudah_login()) {
     echo json_encode(['ok' => false, 'pesan' => 'Sesi manager tidak valid.']);
     exit;
 }
+cek_login();
+if (($_SESSION['role'] ?? '') !== 'manager') {
+    echo json_encode(['ok' => false, 'pesan' => 'Akses terminal ditolak.']);
+    exit;
+}
 
-date_default_timezone_set('Asia/Jakarta');
 
 $uid  = strtoupper(trim($_GET['uid'] ?? ''));
 $tipe = $_GET['tipe'] ?? 'in';
@@ -40,7 +44,8 @@ if ($pegawai['status'] !== 'aktif') {
     exit;
 }
 
-$hariIni = date('Y-m-d');
+$sekarang = new DateTimeImmutable('now');
+$hariIni = $sekarang->format('Y-m-d');
 
 // Ambil jadwal hari ini beserta data shift
 $stmtJadwal = $pdo->prepare("
@@ -61,43 +66,19 @@ if ($jadwal) {
 }
 
 if ($tipe === 'in') {
-    if (!$jadwal || $jadwal['status'] !== 'terjadwal') {
-        echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ' tidak memiliki jadwal berstatus terjadwal hari ini.']);
+    $kelayakan = cek_kelayakan_clock_in($pdo, (int)$pegawai['id'], $sekarang);
+    if (!$kelayakan['jadwal']) {
+        echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ': ' . $kelayakan['error']]);
         exit;
     }
-    if ($absen && $absen['check_in']) {
-        $jamMasukStr = date('H:i', strtotime($absen['check_in']));
-        echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ' sudah Clock In pukul ' . $jamMasukStr . ' WIB.']);
-        exit;
-    }
-
-    [, $selesaiShift] = jendela_shift($hariIni, $jadwal['jam_mulai'], $jadwal['jam_selesai']);
-    $sekarang = new DateTimeImmutable('now');
-    if ($sekarang >= $selesaiShift) {
-        echo json_encode(['ok' => false, 'pesan' => 'Shift pegawai ini sudah berakhir.']);
-        exit;
-    }
+    $jadwal = $kelayakan['jadwal'];
+    $absen = null;
 } else {
-    // Cari absensi terbuka hari ini atau shift malam yang dimulai kemarin.
-    $stmtOpen = $pdo->prepare("
-        SELECT a.id, a.check_in, a.check_out,
-               j.tanggal, j.status,
-               s.nama_shift, s.jam_mulai, s.jam_selesai
-        FROM absensi a
-        JOIN jadwal j ON j.id = a.jadwal_id
-        JOIN shift s ON s.id = j.shift_id
-        WHERE a.user_id = ?
-          AND (j.tanggal = ? OR (j.tanggal = ? AND s.jam_selesai <= s.jam_mulai))
-          AND a.check_in IS NOT NULL
-          AND a.check_out IS NULL
-        ORDER BY a.check_in DESC
-        LIMIT 1
-    ");
-    $stmtOpen->execute([$pegawai['id'], date('Y-m-d'), date('Y-m-d', strtotime('-1 day'))]);
-    $absenTerbuka = $stmtOpen->fetch();
+    $hasilAbsensiTerbuka = ambil_absensi_terbuka($pdo, (int)$pegawai['id'], $sekarang);
+    $absenTerbuka = $hasilAbsensiTerbuka['absen'];
 
     if (!$absenTerbuka) {
-        echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ' belum melakukan Clock In hari ini.']);
+        echo json_encode(['ok' => false, 'pesan' => $pegawai['nama'] . ': ' . $hasilAbsensiTerbuka['error']]);
         exit;
     }
 

@@ -7,7 +7,7 @@ require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('pegawai');
 kedaluwarsakan_permintaan_tukar_shift($pdo);
 
-date_default_timezone_set('Asia/Jakarta');
+
 
 $redirectUrl = '/pegawai/tukar_shift/ajukan.php';
 
@@ -151,9 +151,10 @@ try {
     $stUser->execute(['rekan_id' => $rekanId]);
     $rekanRow = $stUser->fetch(PDO::FETCH_ASSOC);
 
-    $stSaya = $pdo->prepare("SELECT jabatan FROM users WHERE id = :id");
+    $stSaya = $pdo->prepare("SELECT id, role, status, kontrak_selesai, jabatan FROM users WHERE id = :id");
     $stSaya->execute(['id' => $idPegawai]);
-    $jabatanSaya = $stSaya->fetchColumn();
+    $sayaRow = $stSaya->fetch(PDO::FETCH_ASSOC);
+    $jabatanSaya = $sayaRow['jabatan'] ?? '';
     $jabatanSayaNormal = strtolower(trim((string)$jabatanSaya));
     $jabatanRekanNormal = strtolower(trim((string)($rekanRow['jabatan'] ?? '')));
     if ($jabatanSayaNormal === 'kitchen') $jabatanSayaNormal = 'kitchen staff';
@@ -166,6 +167,15 @@ try {
         && $jadwalRekan['tanggal'] > $rekanRow['kontrak_selesai']
     ) {
         $errors[] = 'Masa kontrak rekan kerja berakhir sebelum tanggal shift tersebut.';
+    }
+
+    if (!$sayaRow || $sayaRow['role'] !== 'pegawai' || $sayaRow['status'] !== 'aktif') {
+        $errors[] = 'Akun pemohon tidak valid atau berstatus nonaktif.';
+    } elseif (
+        $sayaRow['kontrak_selesai'] !== null
+        && $jadwalSaya['tanggal'] > $sayaRow['kontrak_selesai']
+    ) {
+        $errors[] = 'Masa kontrak kamu berakhir sebelum tanggal shift tersebut.';
     }
 
     if (

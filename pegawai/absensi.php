@@ -4,7 +4,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/Auth.php';
 cek_roles(['pegawai', 'manager']);
 
-date_default_timezone_set('Asia/Jakarta');
+
 
 /* =====================================================================
  * DATA YANG DIPAKAI HALAMAN
@@ -68,38 +68,36 @@ if ($jadwal) {
     $absenHariIni = $st->fetch();
 }
 
-// 4) Absen masuk yang belum ditutup (mulai kemarin, agar shift malam tetap terbaca)
+// 4) Absen masuk yang belum ditutup, termasuk shift malam dari tanggal sebelumnya.
 $st = $pdo->prepare("
     SELECT a.check_in, j.tanggal, s.jam_mulai, s.jam_selesai
     FROM absensi a
     JOIN jadwal j ON j.id = a.jadwal_id
     JOIN shift  s ON s.id = j.shift_id
-    WHERE a.user_id = ? AND a.check_in IS NOT NULL AND a.check_out IS NULL AND j.tanggal >= ?
+    WHERE a.user_id = ? AND a.check_in IS NOT NULL AND a.check_out IS NULL
     ORDER BY a.check_in DESC
     LIMIT 1
 ");
-$st->execute([$idPegawai, $sekarang->modify('-1 day')->format('Y-m-d')]);
+$st->execute([$idPegawai]);
 $absenAktif = $st->fetch();
 
-// 5) Izin / sakit / cuti yang sudah disetujui dan mencakup hari ini
-$st = $pdo->prepare("
-    SELECT jenis FROM izin_cuti
-    WHERE user_id = ? AND status_approval = 'disetujui'
-      AND ? BETWEEN tanggal_mulai AND tanggal_selesai
-    LIMIT 1
-");
-$st->execute([$idPegawai, $tglHariIni]);
-$izinHariIni = $st->fetchColumn() ?: null;
+// Gunakan gate clock-in yang sama dengan proses POST dan terminal manager.
+$kelayakanClockIn = cek_kelayakan_clock_in($pdo, $idPegawai, $sekarang);
 
-// 6) Kehadiran bulan ini
-//    hari_kerja = hari terjadwal yang sudah lewat (atau sudah absen), tidak termasuk hari izin/sakit/cuti disetujui
-//    persen     = (tepat waktu + terlambat) / hari_kerja
+// 6) Kehadiran bulan ini: hari belum dinilai sampai shift selesai, kecuali pegawai sudah clock-in.
+$akhirShiftSql = sql_akhir_shift('j', 's');
 $st = $pdo->prepare("
     SELECT
-        COUNT(*) FILTER (WHERE a.status_kehadiran = 'tepat_waktu') AS tepat,
-        COUNT(*) FILTER (WHERE a.status_kehadiran = 'terlambat')   AS terlambat,
-        COUNT(*) FILTER (WHERE a.id IS NOT NULL OR ic.jenis IS NULL) AS hari_kerja
+        COUNT(*) FILTER (WHERE a.check_in <= CURRENT_TIMESTAMP
+            AND a.status_kehadiran = 'tepat_waktu') AS tepat,
+        COUNT(*) FILTER (WHERE a.check_in <= CURRENT_TIMESTAMP
+            AND a.status_kehadiran = 'terlambat') AS terlambat,
+        COUNT(*) FILTER (
+            WHERE a.check_in <= CURRENT_TIMESTAMP
+               OR ({$akhirShiftSql} <= CURRENT_TIMESTAMP AND ic.jenis IS NULL)
+        ) AS hari_kerja
     FROM jadwal j
+    JOIN shift s ON s.id = j.shift_id
     LEFT JOIN absensi a ON a.jadwal_id = j.id
     LEFT JOIN LATERAL (
         SELECT i.jenis FROM izin_cuti i
@@ -108,9 +106,8 @@ $st = $pdo->prepare("
         LIMIT 1
     ) ic ON TRUE
     WHERE j.user_id = ? AND j.status = 'terjadwal' AND j.tanggal BETWEEN ? AND ?
-      AND (j.tanggal < ? OR a.id IS NOT NULL)
 ");
-$st->execute([$idPegawai, $awalBulan, $akhirBulan, $tglHariIni]);
+$st->execute([$idPegawai, $awalBulan, $akhirBulan]);
 $r = $st->fetch() ?: [];
 $tepat     = (int)($r['tepat'] ?? 0);
 $terlambat = (int)($r['terlambat'] ?? 0);
@@ -139,23 +136,15 @@ $riwayat = $st->fetchAll();
 
 // Clock In
 $masukAktif = false;
-$adaShift   = $jadwal && $jadwal['status'] === 'terjadwal' && $jadwal['jam_mulai'];
+$adaShift   = $kelayakanClockIn['jadwal'] !== null;
 if ($absenHariIni && $absenHariIni['check_in']) {
     $masukNote = 'Absen Masuk (' . jam($absenHariIni['check_in']) . ')';
-} elseif ($izinHariIni) {
-    $masukNote = 'Sedang ' . $izinHariIni . ' (disetujui)';
-} elseif ($jadwal && $jadwal['status'] === 'libur') {
-    $masukNote = 'Hari ini libur';
-} elseif (!$adaShift) {
-    $masukNote = 'Tidak ada jadwal hari ini';
+} elseif ($adaShift) {
+    $jadwalBisaMasuk = $kelayakanClockIn['jadwal'];
+    $masukAktif = true;
+    $masukNote = 'Shift ' . $jadwalBisaMasuk['nama_shift'] . ' (' . jam($jadwalBisaMasuk['jam_mulai']) . ' - ' . jam($jadwalBisaMasuk['jam_selesai']) . ')';
 } else {
-    [, $selesaiShift] = jendela_shift($tglHariIni, $jadwal['jam_mulai'], $jadwal['jam_selesai']);
-    if ($sekarang >= $selesaiShift) {
-        $masukNote = 'Shift sudah berakhir';
-    } else {
-        $masukAktif = true;
-        $masukNote  = 'Shift ' . jam($jadwal['jam_mulai']) . ' - ' . jam($jadwal['jam_selesai']);
-    }
+    $masukNote = $kelayakanClockIn['error'];
 }
 
 // Clock Out
@@ -203,7 +192,7 @@ include __DIR__ . '/../includes/Header.php';
         <h2>Waktu Server Aktif</h2>
         <div class="clock-box">
             <div class="clock-time" id="serverClock"><?= e($sekarang->format('H:i:s')) ?></div>
-            <div class="clock-zone">Waktu Indonesia Barat (WIB)</div>
+            <div class="clock-zone">Waktu Server (<?= e(label_zona_waktu()) ?>)</div>
         </div>
 
         <div class="clock-actions">
@@ -296,7 +285,7 @@ include __DIR__ . '/../includes/Header.php';
     var offset = <?= $nowMs ?> - Date.now();
     var el = document.getElementById('serverClock');
     var fmt = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+        timeZone: <?= json_encode($timezone) ?>, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
     });
     function tick() { el.textContent = fmt.format(new Date(Date.now() + offset)); }
     tick();

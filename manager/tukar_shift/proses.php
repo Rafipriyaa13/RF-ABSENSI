@@ -7,8 +7,6 @@ require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('manager');   // aktifkan setelah login selesai
 kedaluwarsakan_permintaan_tukar_shift($pdo);
 
-date_default_timezone_set('Asia/Jakarta');
-$pdo->exec("SET TIME ZONE 'Asia/Jakarta'");
 
 $redirectUrl = '/manager/tukar_shift/index.php';
 
@@ -175,12 +173,8 @@ try {
             }
 
             if ($uPemohon && $uRekan) {
-                $jabatanPemohon = trim((string) ($uPemohon['jabatan'] ?? ''));
-                $jabatanRekan = trim((string) ($uRekan['jabatan'] ?? ''));
-                $jabatanPemohonNormal = strtolower($jabatanPemohon);
-                $jabatanRekanNormal = strtolower($jabatanRekan);
-                if ($jabatanPemohonNormal === 'kitchen') $jabatanPemohonNormal = 'kitchen staff';
-                if ($jabatanRekanNormal === 'kitchen') $jabatanRekanNormal = 'kitchen staff';
+                $jabatanPemohonNormal = normalisasi_jabatan_tukar_shift((string) ($uPemohon['jabatan'] ?? ''));
+                $jabatanRekanNormal = normalisasi_jabatan_tukar_shift((string) ($uRekan['jabatan'] ?? ''));
 
                 if (
                     $jabatanPemohonNormal === ''

@@ -5,7 +5,7 @@ require_once __DIR__ . '/../../includes/Auth.php';
 cek_role('pegawai');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /pegawai/izin_cuti/');
+    header('Location: /pegawai/izin_cuti/ajukan.php');
     exit;
 }
 
@@ -117,6 +117,24 @@ $st->execute([$idPegawai, $tanggalSelesai, $tanggalMulai]);
 
 if ($st->fetchColumn()) {
     $gagalPengajuan('Tanggal tersebut sudah memiliki pengajuan aktif.');
+}
+
+// Izin/sakit untuk hari ini tidak boleh diajukan setelah pegawai sudah clock-in.
+// Jadwal menjadi tanggal acuan, jadi shift malam juga diperiksa pada tanggal jadwalnya.
+if (in_array($jenis, ['izin', 'sakit'], true)) {
+    $st = $pdo->prepare(<<<'SQL'
+        SELECT 1
+        FROM absensi a
+        JOIN jadwal j ON j.id = a.jadwal_id
+        WHERE a.user_id = ?
+          AND a.check_in IS NOT NULL
+          AND j.tanggal BETWEEN ? AND ?
+        LIMIT 1
+    SQL);
+    $st->execute([$idPegawai, $tanggalMulai, $tanggalSelesai]);
+    if ($st->fetchColumn()) {
+        $gagalPengajuan('Izin atau sakit tidak dapat diajukan untuk tanggal yang sudah memiliki catatan clock-in.');
+    }
 }
 
 // Jangan ajukan izin/cuti pada tanggal yang sedang terlibat dalam tukar shift aktif.
@@ -248,7 +266,7 @@ try {
     $stmt->execute([$idPegawai, $jenis, $tanggalMulai, $tanggalSelesai, $alasan, $namaFileSimpan]);
     $pdo->commit();
 
-    set_flash('success', 'Pengajuan berhasil dikirim!');
+    set_flash('sukses', 'Pengajuan berhasil dikirim!');
     header('Location: /pegawai/izin_cuti/ajukan.php');
     exit;
 } catch (PDOException $e) {

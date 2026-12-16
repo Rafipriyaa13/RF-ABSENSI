@@ -9,7 +9,7 @@ cek_role('manager');   // aktifkan setelah login selesai
 $pageTitle = 'Riwayat Absensi';
 $pageSubtitle = 'Daftar pegawai yang sudah melakukan absensi';
 $activeMenu = 'absensi';
-$topAction = ['Halaman Absen','     index.php'];
+$topAction = ['Halaman Absen', '/manager/absensi/index.php'];
 
 $daftarJabatan = $pdo->query("
     SELECT DISTINCT jabatan 
@@ -37,9 +37,9 @@ $page = max(1, (int)($_GET['page'] ?? 1));
 $offset = ($page - 1) * $limit;
 
 // Query ambil data bsensi
+$akhirShiftSql = sql_akhir_shift('j', 's');
 $sql = "
     SELECT 
-        COUNT(*) OVER() AS total_rows,
         u.kode_pegawai AS kode, 
         u.nama, 
         u.jabatan, 
@@ -53,7 +53,24 @@ $sql = "
         CASE 
             WHEN a.status_kehadiran = 'tepat_waktu' THEN 'Hadir'
             WHEN a.status_kehadiran = 'terlambat' THEN 'Terlambat'
-            ELSE 'Belum Absen' 
+            WHEN EXISTS (
+                SELECT 1
+                FROM izin_cuti i
+                WHERE i.user_id = u.id AND i.status_approval = 'disetujui'
+                  AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+            ) THEN (
+                SELECT CASE i.jenis
+                    WHEN 'cuti' THEN 'Cuti Disetujui'
+                    WHEN 'sakit' THEN 'Sakit Disetujui'
+                    ELSE 'Izin Disetujui'
+                END
+                FROM izin_cuti i
+                WHERE i.user_id = u.id AND i.status_approval = 'disetujui'
+                  AND j.tanggal BETWEEN i.tanggal_mulai AND i.tanggal_selesai
+                ORDER BY i.id DESC LIMIT 1
+            )
+            WHEN {$akhirShiftSql} <= CURRENT_TIMESTAMP THEN 'Alfa'
+            ELSE 'Belum Absen'
         END AS status
     FROM jadwal j
     INNER JOIN users u ON j.user_id = u.id
@@ -82,6 +99,17 @@ if (!empty($jabatan)) {
     $params[':jabatan'] = $jabatan;
 }
 
+$sqlCount = "SELECT COUNT(*) FROM jadwal j
+    INNER JOIN users u ON j.user_id = u.id
+    INNER JOIN shift s ON j.shift_id = s.id";
+if ($where) $sqlCount .= " WHERE " . implode(" AND ", $where);
+$countStmt = $pdo->prepare($sqlCount);
+$countStmt->execute($params);
+$totalData = (int)$countStmt->fetchColumn();
+$totalPages = max(1, (int)ceil($totalData / $limit));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $limit;
+
 // Gabungkan kondisi WHERE jika ada
 if (count($where) > 0) {
     $sql .= " WHERE " . implode(" AND ", $where);
@@ -93,9 +121,6 @@ $sql .= " ORDER BY j.tanggal DESC, a.check_in DESC NULLS LAST, u.nama ASC LIMIT 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $absensi = $stmt->fetchAll();
-
-$totalData = $absensi[0]['total_rows'] ?? 0;
-$totalPages = max(1, (int)ceil($totalData / $limit));
 
 include __DIR__ . '/../../includes/Header.php';
 ?>

@@ -157,7 +157,6 @@ $jabatanDiLuarDaftar = ($jabatanTampil !== '' && !in_array($jabatanTampil, $daft
 
 include __DIR__ . '/../../includes/Header.php';
 ?>
-<link rel="stylesheet" href="/assets/css/form.css">
 
 <div class="form-layout">
     <form method="POST" action="" class="card form" autocomplete="off">

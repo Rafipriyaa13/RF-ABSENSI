@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('pegawai');
 kedaluwarsakan_permintaan_tukar_shift($pdo);
-date_default_timezone_set('Asia/Jakarta');
+
 
 $redirectUrl = '/pegawai/tukar_shift/ajukan.php';
 

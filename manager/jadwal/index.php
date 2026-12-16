@@ -5,7 +5,7 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 cek_role('manager');   // aktifkan setelah login selesai
 
-date_default_timezone_set('Asia/Jakarta');
+
 
 const HARI  = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 const BULAN = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -204,6 +204,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
     $idShift   = array_map('intval', $pdo->query("SELECT id FROM shift")->fetchAll(PDO::FETCH_COLUMN));
     $namaShiftPost = $pdo->query("SELECT id, nama_shift FROM shift ORDER BY id")->fetchAll(PDO::FETCH_KEY_PAIR);
     $jabatanPost = $pdo->query("SELECT id, jabatan FROM users WHERE status = 'aktif'")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $kontrakPost = $pdo->query("SELECT id, kontrak_selesai FROM users WHERE status = 'aktif'")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $jamMulaiShiftPost = $pdo->query("SELECT id, jam_mulai FROM shift")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $jadwalSebelumnya = ambil_jadwal($pdo, $mingguPost);
     $cutiPost  = ambil_cuti($pdo, $mingguPost);
     $izinMenungguPost = ambil_izin_menunggu($pdo, $mingguPost);
     $absensiPost = ambil_absensi($pdo, $mingguPost);
@@ -232,6 +235,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
                         $errors[] = 'Jadwal pada tanggal yang sudah lewat tidak bisa diubah.';
                         break 2;
                     }
+                    if ($tgl === $hariIni) {
+                        $nilaiSebelumnya = $jadwalSebelumnya[$pid][(int)$h] ?? '';
+                        $shiftLamaBerjalan = ctype_digit((string)$nilaiSebelumnya)
+                            && isset($jamMulaiShiftPost[(int)$nilaiSebelumnya])
+                            && new DateTimeImmutable($hariIni . ' ' . $jamMulaiShiftPost[(int)$nilaiSebelumnya]) <= new DateTimeImmutable('now');
+                        $nilaiDiminta = trim($nilai);
+                        $shiftBaruSudahMulai = ctype_digit($nilaiDiminta)
+                            && isset($jamMulaiShiftPost[(int)$nilaiDiminta])
+                            && new DateTimeImmutable($hariIni . ' ' . $jamMulaiShiftPost[(int)$nilaiDiminta]) <= new DateTimeImmutable('now');
+                        if ($shiftLamaBerjalan || $shiftBaruSudahMulai) {
+                            $errors[] = 'Jadwal hari ini tidak bisa diubah setelah shift mulai.';
+                            break 2;
+                        }
+                    }
                     if (isset($absensiPost[$pid][$tgl])) {
                         $errors[] = 'Jadwal yang sudah memiliki catatan absensi tidak bisa diubah.';
                         break 2;
@@ -252,6 +269,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
                     } elseif ($nilai === 'libur') {
                         $simpan[] = [$pid, null, $tgl, 'libur'];
                     } elseif (ctype_digit($nilai) && in_array((int)$nilai, $idShift, true)) {
+                        $kontrakSelesai = $kontrakPost[$pid] ?? null;
+                        if ($kontrakSelesai !== null && $tgl > $kontrakSelesai) {
+                            $errors[] = 'Pegawai tidak dapat dijadwalkan setelah masa kontraknya berakhir.';
+                            break 2;
+                        }
                         $simpan[] = [$pid, (int)$nilai, $tgl, 'terjadwal'];
                     } else {
                         $errors[] = 'Data jadwal tidak valid.';
@@ -282,12 +304,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'simpan'
             for ($hari = 0; $hari < 7; $hari++) {
                 $tanggal = $mingguPost->modify("+$hari days");
                 if ($tanggal < $hariIniDate) continue;
+                if ($tanggal->format('Y-m-d') === $hariIni && new DateTimeImmutable($hariIni . ' ' . $jamMulaiShiftPost[(int)$shiftId]) <= new DateTimeImmutable('now')) continue;
                 $jumlah = array_fill_keys(array_keys($minimum), 0);
                 foreach ($jabatanPost as $pid => $jabatan) {
                     $posisi = strtolower(trim((string)$jabatan));
                     if ($posisi === 'kitchen') $posisi = 'kitchen staff';
                     $nilai = $proyeksi[(int)$pid][$hari] ?? '';
-                    if (isset($jumlah[$posisi]) && $nilai === (string)$shiftId && !isset($cutiPost[(int)$pid][$tanggal->format('Y-m-d')])) {
+                    $kontrakSelesai = $kontrakPost[(int)$pid] ?? null;
+                    $kontrakMasihBerlaku = $kontrakSelesai === null || $kontrakSelesai >= $tanggal->format('Y-m-d');
+                    if (isset($jumlah[$posisi]) && $nilai === (string)$shiftId && $kontrakMasihBerlaku && !isset($cutiPost[(int)$pid][$tanggal->format('Y-m-d')])) {
                         $jumlah[$posisi]++;
                     }
                 }
@@ -359,18 +384,15 @@ $karyawan = $pdo->query("
 ")->fetchAll();
 
 $shift = $pdo->query("
-    SELECT id, nama_shift AS nama,
+    SELECT id, nama_shift AS nama, keterangan,
            to_char(jam_mulai, 'HH24:MI')   AS mulai,
            to_char(jam_selesai, 'HH24:MI') AS selesai
     FROM shift
     ORDER BY id
 ")->fetchAll();
+$jamMulaiById = array_column($shift, 'mulai', 'id');
 
-$KETERANGAN_SHIFT = [
-    'pagi'  => 'Shift operasional pegawai outlet pagi',
-    'sore'  => 'Shift operasional pegawai outlet sore',
-    'malam' => 'Shift operasional pegawai outlet malam',
-];
+$KETERANGAN_SHIFT = array_column($shift, 'keterangan', 'id');
 
 $jadwal = ambil_jadwal($pdo, $senin);
 $prev   = ambil_jadwal($pdo, $senin->modify('-7 days'));
@@ -444,7 +466,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
         <?php foreach ($shift as $s): ?>
             <article class="shift-item s-<?= e($s['id']) ?>">
                 <div class="top"><b><?= e('Shift ' . $s['nama']) ?></b><span><?= e($s['mulai']) ?> - <?= e($s['selesai']) ?></span></div>
-                <p><?= e($KETERANGAN_SHIFT[strtolower($s['nama'])] ?? '') ?></p>
+                <p><?= e($KETERANGAN_SHIFT[$s['id']] ?? '') ?></p>
                 <div class="act">
                     <a class="btn-edit btn-sm" href="../shift/edit.php?id=<?= (int)$s['id'] ?>">Edit</a>
                     <a class="btn-delete btn-sm" href="../shift/hapus.php?id=<?= (int)$s['id'] ?>">Hapus</a>
@@ -547,7 +569,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                                             <span class="swap-icon" aria-hidden="true">&#8644;</span><?= e($labelJadwal) ?>
                                         </span>
                                     </td>
-                                <?php elseif ($tgl < $hariIni || isset($absensi[$p['id']][$tgl])):
+                                <?php elseif ($tgl < $hariIni || isset($absensi[$p['id']][$tgl]) || ($tgl === $hariIni && ctype_digit((string)($jadwal[$p['id']][$i] ?? '')) && isset($jamMulaiById[(int)$jadwal[$p['id']][$i]]) && new DateTimeImmutable($tgl . ' ' . $jamMulaiById[(int)$jadwal[$p['id']][$i]]) <= new DateTimeImmutable('now'))):
                                     $val = $jadwal[$p['id']][$i] ?? '';
                                     if ($val === 'libur') {
                                         $labelJadwal = 'Libur';
@@ -558,7 +580,9 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                                     }
                                     $alasanKunci = $tgl < $hariIni
                                         ? 'Tanggal sudah lewat, jadwal tidak bisa diubah'
-                                        : 'Jadwal sudah memiliki catatan absensi, tidak bisa diubah';
+                                        : (isset($absensi[$p['id']][$tgl])
+                                            ? 'Jadwal sudah memiliki catatan absensi, tidak bisa diubah'
+                                            : 'Shift hari ini sudah mulai, jadwal tidak bisa diubah');
                                     $shiftRingkas = in_array($val, $kodeShift, true) ? $val : ''; ?>
                                     <td>
                                         <span class="lock jd-fixed" data-hari="<?= $i ?>" data-shift="<?= e($shiftRingkas) ?>" data-pos="<?= (int) $indeksJabatan[$p['jabatan_grup']] ?>" title="<?= e($alasanKunci) ?>">

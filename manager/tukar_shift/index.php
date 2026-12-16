@@ -8,8 +8,6 @@ require_once __DIR__ . '/../../includes/TukarShift.php';
 cek_role('manager');   // aktifkan setelah login selesai
 kedaluwarsakan_permintaan_tukar_shift($pdo);
 
-date_default_timezone_set('Asia/Jakarta');
-$pdo->exec("SET TIME ZONE 'Asia/Jakarta'");
 
 $idManager = (int) ($_SESSION['user_id'] ?? 0);
 if ($idManager <= 0) {
@@ -149,8 +147,8 @@ foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $bisaSetuju = ($status === 'menunggu_manager');
 
     if ($status === 'menunggu_manager') {
-        $jabPemohon = trim((string) ($row['pemohon_jabatan'] ?? ''));
-        $jabRekan   = trim((string) ($row['rekan_jabatan'] ?? ''));
+        $jabPemohon = normalisasi_jabatan_tukar_shift((string) ($row['pemohon_jabatan'] ?? ''));
+        $jabRekan   = normalisasi_jabatan_tukar_shift((string) ($row['rekan_jabatan'] ?? ''));
 
         if (
             $jabPemohon === ''

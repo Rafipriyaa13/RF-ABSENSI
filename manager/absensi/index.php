@@ -3,11 +3,8 @@
 require_once __DIR__ . '/../../includes/Functions.php';
 require_once __DIR__ . '/../../includes/Auth.php';
 require_once __DIR__ . '/../../config/database.php';
-require_once __DIR__ . '/../../includes/Auth.php';
-cek_role('manager');   // aktifkan setelah login selesai
-
 cek_role('manager');
-date_default_timezone_set('Asia/Jakarta');
+
 
 $pageTitle    = 'Absensi Pegawai';
 $pageSubtitle = 'Terminal absensi RFID & monitoring kehadiran hari ini';
@@ -25,9 +22,10 @@ $stmt = $pdo->prepare("
     JOIN jadwal j ON a.jadwal_id = j.id
     JOIN shift s ON j.shift_id = s.id
     WHERE j.tanggal = ? OR a.check_out::date = ?
+       OR (j.tanggal = ? AND s.jam_selesai <= s.jam_mulai AND a.check_out IS NULL)
     ORDER BY GREATEST(a.check_in, a.check_out) DESC
 ");
-$stmt->execute([$hariIni, $hariIni]);
+$stmt->execute([$hariIni, $hariIni, date('Y-m-d', strtotime('-1 day'))]);
 $daftarAbsen = $stmt->fetchAll();
 
 include __DIR__ . '/../../includes/Header.php';
@@ -89,8 +87,8 @@ include __DIR__ . '/../../includes/Header.php';
                             <td data-label="Kode" class="strong"><?= e($row['kode_pegawai']) ?></td>
                             <td data-label="Nama Pegawai"><?= e($row['nama']) ?></td>
                             <td data-label="Shift"><?= e($row['nama_shift']) ?></td>
-                            <td data-label="Jam Masuk"><?= $row['check_in'] ? date('H:i', strtotime($row['check_in'])) . ' WIB' : '-' ?></td>
-                            <td data-label="Jam Keluar"><?= $row['check_out'] ? date('H:i', strtotime($row['check_out'])) . ' WIB' : '-' ?></td>
+                            <td data-label="Jam Masuk"><?= $row['check_in'] ? date('H:i', strtotime($row['check_in'])) . ' ' . e(label_zona_waktu()) : '-' ?></td>
+                            <td data-label="Jam Keluar"><?= $row['check_out'] ? date('H:i', strtotime($row['check_out'])) . ' ' . e(label_zona_waktu()) : '-' ?></td>
                             <td data-label="Status">
                                 <span class="badge <?= $badgeCls ?>"><?= $labelSts ?></span>
                                 <?php if ($pulangAwal): ?>

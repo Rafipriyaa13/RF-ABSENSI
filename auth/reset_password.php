@@ -35,8 +35,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $valid) {
     $password   = $_POST['password'] ?? '';
     $konfirmasi = $_POST['konfirmasi'] ?? '';
 
-    if (strlen($password) < 6) {
-        $error = 'Password baru minimal terdiri dari 6 karakter.';
+    if (strlen($password) < 8) {
+        $error = 'Password baru minimal terdiri dari 8 karakter.';
     } elseif ($password !== $konfirmasi) {
         $error = 'Konfirmasi password tidak cocok.';
     } else {
@@ -48,8 +48,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $valid) {
             $upd = $pdo->prepare("UPDATE users SET password_hash = ? WHERE email = ?");
             $upd->execute([$hashBaru, $resetData['email']]);
 
-            // Hapus token agar tidak bisa dipakai dua kali
-            $del = $pdo->prepare("DELETE FROM password_resets WHERE email = ?");
+            // Nonaktifkan semua token, tetapi pertahankan timestamp sebagai jejak rate limit.
+            $del = $pdo->prepare("UPDATE password_resets SET expires_at = NOW() WHERE email = ?");
             $del->execute([$resetData['email']]);
 
             $pdo->commit();
@@ -89,12 +89,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $valid) {
             <form method="post" action="" class="login-form">
                 <div class="field">
                     <label for="password">Password Baru</label>
-                    <input type="password" id="password" name="password" placeholder="Minimal 6 karakter" minlength="6" required autofocus>
+                    <input type="password" id="password" name="password" placeholder="Minimal 8 karakter" minlength="8" required autofocus>
                 </div>
 
                 <div class="field">
                     <label for="konfirmasi">Ulangi Password Baru</label>
-                    <input type="password" id="konfirmasi" name="konfirmasi" placeholder="Ketik ulang password baru" minlength="6" required>
+                    <input type="password" id="konfirmasi" name="konfirmasi" placeholder="Ketik ulang password baru" minlength="8" required>
                 </div>
 
                 <button type="submit" class="login-btn">Simpan Password Baru</button>

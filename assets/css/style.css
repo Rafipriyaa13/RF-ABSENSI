@@ -379,6 +379,12 @@ body.nav-collapsed .main {
     color: #92400e
 }
 
+.badge.alfa {
+    background: #fee2e2;
+    border-color: #fecaca;
+    color: #991b1b
+}
+
 .badge.pulang-lebih-awal {
     margin-top: 4px;
     background: #ffedd5;

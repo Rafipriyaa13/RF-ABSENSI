@@ -15,7 +15,7 @@ if (!$id) {
 $errors = [];
 
 $stmt = $pdo->prepare("
-    SELECT id, nama_shift AS nama, jam_mulai AS mulai, jam_selesai AS selesai 
+    SELECT id, nama_shift AS nama, keterangan, jam_mulai AS mulai, jam_selesai AS selesai
     FROM shift 
     WHERE id = ?
 ");
@@ -79,6 +79,7 @@ include __DIR__ . '/../../includes/Header.php'; ?>
                         <b><?= e('Shift ' . $shift['nama']) ?></b>
                         <span><?= e($shift['mulai']) ?> - <?= e($shift['selesai']) ?></span>
                     </div>
+                    <p><?= e($shift['keterangan']) ?></p>
                 </article>
 
                 <?php if ($dipakai > 0): ?>

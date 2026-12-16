@@ -33,6 +33,7 @@ CREATE TABLE users (
 CREATE TABLE shift (
     id          SERIAL PRIMARY KEY,
     nama_shift  VARCHAR(30) NOT NULL UNIQUE,
+    keterangan  TEXT NOT NULL DEFAULT '',
     jam_mulai   TIME NOT NULL,
     jam_selesai TIME NOT NULL
 );
@@ -125,6 +126,7 @@ CREATE INDEX idx_absensi_user          ON absensi (user_id);
 
 -- Index untuk pencarian token reset password & daftar pengajuan tukar shift
 CREATE INDEX idx_password_resets_token ON password_resets (token);
+CREATE INDEX idx_password_resets_email_created ON password_resets (email, created_at DESC);
 CREATE INDEX idx_tukar_pemohon         ON tukar_shift (pemohon_id, status);
 CREATE INDEX idx_tukar_rekan           ON tukar_shift (rekan_id, status);
 
